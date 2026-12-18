@@ -2,28 +2,43 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="?android:attr/selectableItemBackground"
+    android:layout_marginLeft="@dimen/space_xl"
+    android:layout_marginTop="5dp"
+    android:layout_marginRight="@dimen/space_xl"
+    android:layout_marginBottom="5dp"
+    android:background="@drawable/bg_card_clickable"
     android:gravity="center_vertical"
-    android:minHeight="56dp"
+    android:minHeight="@dimen/list_row_min_height"
     android:orientation="horizontal"
-    android:paddingLeft="16dp"
-    android:paddingRight="16dp">
+    android:paddingLeft="@dimen/space_lg"
+    android:paddingTop="@dimen/space_md"
+    android:paddingRight="@dimen/space_xl"
+    android:paddingBottom="@dimen/space_md">
 
     <TextView
         android:id="@+id/item_usb_kind"
-        android:layout_width="72dp"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:background="@drawable/bg_pill_ok"
+        android:gravity="center"
+        android:minWidth="92dp"
+        android:paddingLeft="@dimen/space_md"
+        android:paddingTop="6dp"
+        android:paddingRight="@dimen/space_md"
+        android:paddingBottom="6dp"
         android:textColor="@color/accent"
-        android:textSize="13sp" />
+        android:textSize="@dimen/text_caption"
+        android:textStyle="bold" />
 
     <TextView
         android:id="@+id/item_usb_name"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/space_lg"
         android:layout_weight="1"
         android:ellipsize="middle"
         android:fontFamily="sans-serif-medium"
         android:maxLines="1"
         android:textColor="@color/text_primary"
-        android:textSize="17sp" />
+        android:textSize="@dimen/text_item_title" />
 </LinearLayout>

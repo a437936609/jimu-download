@@ -6,6 +6,50 @@
     <!-- 设置「关于与更新」完整声明：免费、禁售退款、免责、交流群 -->
     <string name="disclaimer_full">本软件完全免费，仅供学习交流与个人使用，禁止任何形式的售卖或收费传播。\n如有人向您售卖本软件或相关服务，请立即要求退款，并可向官方交流群举报。\n使用即表示您知悉并同意：作者不对使用本软件所产生的任何直接或间接后果承担责任。\n交流 Q 群：742600403</string>
     <string name="settings">设置</string>
+    <string name="home_quick_actions">常用功能</string>
+    <string name="home_quick_app_manage_hint">应用 / 权限 / 卸载</string>
+    <string name="home_quick_unknown_hint">安装授权</string>
+    <string name="home_quick_qr_apk_hint">手机扫码上传</string>
+    <string name="home_quick_usb_apk_hint">选择 U 盘安装包</string>
+    <string name="home_quick_auto_start_hint">后台启动管理</string>
+    <string name="home_quick_mem_stats_hint">CPU / 内存占用</string>
+    <string name="home_quick_junk_hint">清理安装残留</string>
+    <string name="home_quick_remote_mcp_title">远程 MCP</string>
+    <string name="home_quick_remote_mcp_hint">已关闭 · 点击配置</string>
+    <string name="home_section_catalog">应用清单</string>
+    <string name="home_catalog_refresh_hint">下拉刷新 · 静默安装</string>
+    <string name="home_log_toggle_expand">日志</string>
+    <string name="home_log_toggle_collapse">收起日志</string>
+    <string name="home_log_empty">系统就绪 · 点击展开运行日志</string>
+    <string name="home_log_bar_expand">展开 ▲</string>
+    <string name="home_log_bar_collapse">收起 ▼</string>
+    <string name="home_mcp_pill_waiting">MCP 待配对</string>
+    <string name="home_mcp_pill_paired">远程 MCP 已连接</string>
+    <string name="settings_remote_mcp_entry">远程 MCP 调试</string>
+    <string name="settings_remote_mcp_hint">一次性配对码远程调试与动态探测（默认关闭）</string>
+    <string name="settings_section_disclaimer">使用声明</string>
+    <string name="junk_clean_title">垃圾清理</string>
+    <string name="junk_clean_entry">垃圾清理</string>
+    <string name="junk_clean_safety">仅清理安装残留与可再生缓存，不会删除任务/主题/开天资源</string>
+    <string name="junk_clean_scanning">正在扫描…</string>
+    <string name="junk_clean_summary_fmt">可清理约 %1$s · %2$d 类有残留</string>
+    <string name="junk_clean_action">一键清理</string>
+    <string name="junk_clean_select_all">全选</string>
+    <string name="junk_clean_deselect_all">取消全选</string>
+    <string name="junk_clean_none_selected">请先勾选要清理的类别</string>
+    <string name="junk_clean_working">正在清理…</string>
+    <string name="junk_clean_done_fmt">已清理 %1$s（%2$d 个文件）</string>
+    <string name="junk_clean_partial_fail">%1$d 项删除失败</string>
+    <string name="junk_clean_scan_fail">扫描失败：%1$s</string>
+    <string name="junk_clean_fail">清理失败：%1$s</string>
+    <string name="junk_cat_apk_title">安装包残留</string>
+    <string name="junk_cat_apk_hint">下载器与系统更新留下的 APK</string>
+    <string name="junk_cat_public_title">公共 Download 导出</string>
+    <string name="junk_cat_public_hint">uestcit-download / autotask / dvr-probe</string>
+    <string name="junk_cat_ota_title">OTA 诊断临时</string>
+    <string name="junk_cat_ota_hint">amapauto9-patch 与 diag 残片</string>
+    <string name="junk_cat_media_title">媒体缓存</string>
+    <string name="junk_cat_media_hint">DVR / 媒体中心 / 封面</string>
     <string name="back">返回</string>
     <string name="refresh">刷新</string>
     <string name="grant_self">开启本包</string>
@@ -19,6 +63,7 @@
     <string name="empty_apps">暂无应用，下拉刷新</string>
     <string name="settings_title">设置</string>
     <string name="settings_section_update">关于与更新</string>
+    <string name="settings_section_tools">工具</string>
     <string name="settings_section_security">安全</string>
     <string name="settings_app_manage_entry">应用管理</string>
     <string name="settings_app_manage_hint">查看本机应用，强停 / 停用 / 权限 / 卸载</string>
@@ -38,6 +83,8 @@
     <string name="mem_stats_col_proc">进程</string>
     <string name="settings_unknown_entry">未知来源授权</string>
     <string name="settings_unknown_hint">为本机应用开启安装未知应用权限</string>
+    <string name="settings_auto_start_entry">开机自启</string>
+    <string name="settings_auto_start_hint">管理声明了开机广播的应用是否允许自启</string>
     <string name="app_manage_title">应用管理</string>
     <string name="app_manage_search_hint">搜索应用名或包名</string>
     <string name="app_manage_loading">加载中…</string>
@@ -78,10 +125,19 @@
     <string name="app_permissions_empty">此应用未声明可管理的运行时权限或特殊权限</string>
     <string name="app_permissions_grant_all">全部允许</string>
     <string name="grant_permissions_title">权限申请</string>
-    <string name="grant_permissions_hint">以下应用正在申请权限</string>
+    <!-- 对齐安卓运行时弹窗：标明申请方，而不是「去列表里找」 -->
+    <string name="grant_permissions_hint">%1$s 正在申请以下权限</string>
+    <string name="grant_permissions_hint_fallback">有应用正在申请以下权限</string>
     <string name="title_manage_app_op">特殊权限</string>
     <string name="hint_manage_app_op">由积木下载器本机授权「%1$s」（无 Settings.apk 时的备选页；与其它处理器并存时由系统让你选择）。</string>
-    <string name="grant_permissions_allow">允许</string>
+    <!-- 单包申请（对齐安卓 Settings 详情页提示语） -->
+    <string name="hint_manage_app_op_request">%1$s 正在申请「%2$s」权限</string>
+    <string name="hint_manage_unknown_request">%1$s 正在申请安装未知应用权限</string>
+    <!-- 对齐安卓申请弹窗三选项 -->
+    <string name="grant_permissions_allow">同意</string>
+    <string name="grant_permissions_deny_once">本次拒绝</string>
+    <string name="grant_permissions_deny_forever">拒绝并不再提醒</string>
+    <!-- 旧文案保留给管理页等非申请场景 -->
     <string name="grant_permissions_deny">拒绝</string>
     <string name="app_dlg_ok">确定</string>
     <string name="app_dlg_cancel">取消</string>
@@ -125,4 +181,5 @@
     <string name="btn_unknown_close">关闭</string>
     <string name="toast_unknown_allowed">已允许安装未知应用</string>
     <string name="toast_unknown_denied">已拒绝安装未知应用</string>
+    <string name="toast_unknown_failed">授权未生效：%1$s</string>
 </resources>

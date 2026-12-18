@@ -1,0 +1,709 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg"
+    android:orientation="vertical">
+
+    <!-- 顶部座舱标题栏（对齐全站 Obsidian Cockpit Glass 与 56dp 状态栏安全区） -->
+    <LinearLayout
+        android:id="@+id/header_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_header_cockpit"
+        android:gravity="center_vertical"
+        android:minHeight="@dimen/toolbar_height"
+        android:orientation="horizontal"
+        android:paddingLeft="@dimen/space_xl"
+        android:paddingTop="@dimen/safe_status_bar_top"
+        android:paddingRight="@dimen/space_xl"
+        android:paddingBottom="@dimen/space_md">
+
+        <Button
+            android:id="@+id/btn_back"
+            style="@style/Widget.Uestcit.Button.Ghost"
+            android:layout_width="wrap_content"
+            android:layout_height="@dimen/btn_min_height"
+            android:text="@string/remote_btn_back" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/space_lg"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:text="@string/remote_mcp_title"
+                android:textColor="@color/text_primary"
+                android:textSize="@dimen/text_title" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/remote_mcp_subtitle"
+                android:textColor="@color/text_secondary"
+                android:textSize="@dimen/text_caption" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tv_relay_badge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="@dimen/space_md"
+            android:background="@drawable/bg_pill_muted"
+            android:paddingLeft="@dimen/space_md"
+            android:paddingTop="@dimen/space_xs"
+            android:paddingRight="@dimen/space_md"
+            android:paddingBottom="@dimen/space_xs"
+            android:textColor="@color/text_secondary"
+            android:textSize="@dimen/text_caption"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/tv_state_pill"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_pill_muted"
+            android:fontFamily="sans-serif-medium"
+            android:paddingLeft="@dimen/space_lg"
+            android:paddingTop="@dimen/space_sm"
+            android:paddingRight="@dimen/space_lg"
+            android:paddingBottom="@dimen/space_sm"
+            android:text="@string/remote_state_stopped"
+            android:textColor="@color/text_primary"
+            android:textSize="@dimen/text_secondary" />
+    </LinearLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/divider" />
+
+    <!-- 主内容：1920×1080 横屏现代双栏布局 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:baselineAligned="false"
+        android:orientation="horizontal"
+        android:paddingLeft="@dimen/space_xl"
+        android:paddingTop="@dimen/space_lg"
+        android:paddingRight="@dimen/space_xl"
+        android:paddingBottom="@dimen/space_lg">
+
+        <!-- ==================== 左栏：会话主控、一次性配对码、二维码与转发配置 ==================== -->
+        <ScrollView
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="@dimen/space_lg"
+            android:layout_weight="1.08"
+            android:fillViewport="true">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingBottom="@dimen/space_lg">
+
+                <!-- 卡片 1：会话主开关 + 一次性配对码 + 二维码 -->
+                <LinearLayout
+                    android:id="@+id/card_session"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_card"
+                    android:orientation="vertical"
+                    android:padding="@dimen/space_lg">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="sans-serif-medium"
+                        android:text="@string/remote_card_session_title"
+                        android:textColor="@color/text_primary"
+                        android:textSize="@dimen/text_item_title" />
+
+                    <Button
+                        android:id="@+id/btn_toggle_service"
+                        style="@style/Widget.Uestcit.Button.Accent"
+                        android:layout_width="match_parent"
+                        android:layout_height="68dp"
+                        android:layout_marginTop="@dimen/space_md"
+                        android:text="@string/remote_btn_start_service" />
+
+                    <!-- 已配对红框警戒横幅 -->
+                    <TextView
+                        android:id="@+id/tv_paired_banner"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_md"
+                        android:background="@drawable/bg_pill_danger"
+                        android:fontFamily="sans-serif-medium"
+                        android:paddingLeft="@dimen/space_lg"
+                        android:paddingTop="@dimen/space_md"
+                        android:paddingRight="@dimen/space_lg"
+                        android:paddingBottom="@dimen/space_md"
+                        android:text="@string/remote_paired_banner_default"
+                        android:textColor="@color/text_primary"
+                        android:textSize="@dimen/text_secondary"
+                        android:visibility="gone" />
+
+                    <!-- 配对码与二维码并排区 -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_lg"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="@dimen/space_lg"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/remote_pair_code_label"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="@dimen/text_caption" />
+
+                            <TextView
+                                android:id="@+id/tv_pair_code"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/space_xs"
+                                android:fontFamily="monospace"
+                                android:letterSpacing="0.12"
+                                android:text="@string/remote_pair_code_placeholder"
+                                android:textColor="@color/accent"
+                                android:textSize="42sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tv_countdown"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/space_xs"
+                                android:text="@string/remote_countdown_stopped"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="@dimen/text_secondary" />
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/space_md"
+                                android:orientation="horizontal">
+
+                                <Button
+                                    android:id="@+id/btn_refresh_code"
+                                    style="@style/Widget.Uestcit.Button.Ghost"
+                                    android:layout_width="0dp"
+                                    android:layout_height="@dimen/btn_min_height"
+                                    android:layout_marginEnd="@dimen/space_sm"
+                                    android:layout_weight="1"
+                                    android:text="@string/remote_btn_refresh_code" />
+
+                                <Button
+                                    android:id="@+id/btn_extend_ttl"
+                                    style="@style/Widget.Uestcit.Button.Ghost"
+                                    android:layout_width="0dp"
+                                    android:layout_height="@dimen/btn_min_height"
+                                    android:layout_weight="1"
+                                    android:text="@string/remote_btn_extend_ttl" />
+                            </LinearLayout>
+                        </LinearLayout>
+
+                        <!-- 二维码容器 -->
+                        <LinearLayout
+                            android:id="@+id/layout_qr_box"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_horizontal"
+                            android:orientation="vertical">
+
+                            <FrameLayout
+                                android:layout_width="172dp"
+                                android:layout_height="172dp"
+                                android:background="@android:color/white"
+                                android:padding="8dp">
+
+                                <ImageView
+                                    android:id="@+id/iv_pair_qr"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="match_parent"
+                                    android:contentDescription="@string/remote_qr_caption"
+                                    android:scaleType="fitCenter" />
+                            </FrameLayout>
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/space_xs"
+                                android:text="@string/remote_qr_caption"
+                                android:textColor="@color/text_muted"
+                                android:textSize="@dimen/text_caption" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- 卡片 2：自定义转发地址 + 可选接入密钥 + 局域网地址 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_lg"
+                    android:background="@drawable/bg_card"
+                    android:orientation="vertical"
+                    android:padding="@dimen/space_lg">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="sans-serif-medium"
+                        android:text="@string/remote_card_network_title"
+                        android:textColor="@color/text_primary"
+                        android:textSize="@dimen/text_item_title" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_md"
+                        android:text="@string/remote_relay_url_label"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="@dimen/text_caption" />
+
+                    <EditText
+                        android:id="@+id/et_relay_url"
+                        android:layout_width="match_parent"
+                        android:layout_height="56dp"
+                        android:layout_marginTop="@dimen/space_xs"
+                        android:background="@drawable/bg_input"
+                        android:hint="@string/remote_relay_url_hint"
+                        android:imeOptions="actionNext"
+                        android:inputType="textUri"
+                        android:paddingLeft="@dimen/space_md"
+                        android:paddingRight="@dimen/space_md"
+                        android:singleLine="true"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_muted"
+                        android:textSize="@dimen/text_secondary" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_md"
+                        android:text="@string/remote_relay_secret_label"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="@dimen/text_caption" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_xs"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <EditText
+                            android:id="@+id/et_relay_secret"
+                            android:layout_width="0dp"
+                            android:layout_height="56dp"
+                            android:layout_marginEnd="@dimen/space_md"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_input"
+                            android:hint="@string/remote_relay_secret_hint"
+                            android:imeOptions="actionDone"
+                            android:inputType="textPassword"
+                            android:paddingLeft="@dimen/space_md"
+                            android:paddingRight="@dimen/space_md"
+                            android:singleLine="true"
+                            android:textColor="@color/text_primary"
+                            android:textColorHint="@color/text_muted"
+                            android:textSize="@dimen/text_secondary" />
+
+                        <Button
+                            android:id="@+id/btn_save_relay"
+                            style="@style/Widget.Uestcit.Button.Ghost"
+                            android:layout_width="wrap_content"
+                            android:layout_height="@dimen/btn_min_height"
+                            android:text="@string/remote_btn_save_relay" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tv_relay_status"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_sm"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="@dimen/text_caption" />
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginTop="@dimen/space_md"
+                        android:layout_marginBottom="@dimen/space_md"
+                        android:background="@color/divider" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/remote_lan_title"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="@dimen/text_caption" />
+
+                    <TextView
+                        android:id="@+id/tv_lan_info"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_xs"
+                        android:fontFamily="monospace"
+                        android:textColor="@color/text_primary"
+                        android:textSize="@dimen/text_secondary" />
+                </LinearLayout>
+            </LinearLayout>
+        </ScrollView>
+
+        <!-- ==================== 右栏：一键系统能力、权限门闸、时长选择与实时审计日志 ==================== -->
+        <ScrollView
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:fillViewport="true">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingBottom="@dimen/space_lg">
+
+                <!-- 卡片 3：一键开无线 ADB / 授权环回密钥 / 开无障碍 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_card"
+                    android:orientation="vertical"
+                    android:padding="@dimen/space_lg">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="sans-serif-medium"
+                        android:text="@string/remote_card_caps_title"
+                        android:textColor="@color/text_primary"
+                        android:textSize="@dimen/text_item_title" />
+
+                    <!-- 无线 ADB 5555 -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_md"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btn_enable_adb"
+                            style="@style/Widget.Uestcit.Button.Ghost"
+                            android:layout_width="0dp"
+                            android:layout_height="@dimen/btn_min_height"
+                            android:layout_marginEnd="@dimen/space_md"
+                            android:layout_weight="1"
+                            android:text="@string/remote_btn_enable_adb" />
+
+                        <TextView
+                            android:id="@+id/tv_adb_status"
+                            android:layout_width="170dp"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_pill_muted"
+                            android:gravity="center"
+                            android:paddingTop="@dimen/space_sm"
+                            android:paddingBottom="@dimen/space_sm"
+                            android:text="@string/remote_cap_checking"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="@dimen/text_caption" />
+                    </LinearLayout>
+
+                    <!-- 授权环回 ADB 密钥 -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_sm"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btn_auth_key"
+                            style="@style/Widget.Uestcit.Button.Ghost"
+                            android:layout_width="0dp"
+                            android:layout_height="@dimen/btn_min_height"
+                            android:layout_marginEnd="@dimen/space_md"
+                            android:layout_weight="1"
+                            android:text="@string/remote_btn_auth_key" />
+
+                        <TextView
+                            android:id="@+id/tv_key_status"
+                            android:layout_width="170dp"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_pill_muted"
+                            android:gravity="center"
+                            android:paddingTop="@dimen/space_sm"
+                            android:paddingBottom="@dimen/space_sm"
+                            android:text="@string/remote_cap_checking"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="@dimen/text_caption" />
+                    </LinearLayout>
+
+                    <!-- 开启无障碍 UI 树 -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_sm"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btn_enable_a11y"
+                            style="@style/Widget.Uestcit.Button.Ghost"
+                            android:layout_width="0dp"
+                            android:layout_height="@dimen/btn_min_height"
+                            android:layout_marginEnd="@dimen/space_md"
+                            android:layout_weight="1"
+                            android:text="@string/remote_btn_enable_a11y" />
+
+                        <TextView
+                            android:id="@+id/tv_a11y_status"
+                            android:layout_width="170dp"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_pill_muted"
+                            android:gravity="center"
+                            android:paddingTop="@dimen/space_sm"
+                            android:paddingBottom="@dimen/space_sm"
+                            android:text="@string/remote_cap_checking"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="@dimen/text_caption" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- 卡片 4：三项安全权限开关 + 会话时长 15/30/60 分钟 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_lg"
+                    android:background="@drawable/bg_card"
+                    android:orientation="vertical"
+                    android:padding="@dimen/space_lg">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="sans-serif-medium"
+                        android:text="@string/remote_card_gates_title"
+                        android:textColor="@color/text_primary"
+                        android:textSize="@dimen/text_item_title" />
+
+                    <!-- 开关 1：Shell -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_md"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/remote_gate_shell_title"
+                                android:textColor="@color/text_primary"
+                                android:textSize="@dimen/text_body" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/remote_gate_shell_desc"
+                                android:textColor="@color/text_muted"
+                                android:textSize="@dimen/text_caption" />
+                        </LinearLayout>
+
+                        <androidx.appcompat.widget.SwitchCompat
+                            android:id="@+id/sw_allow_shell"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" />
+                    </LinearLayout>
+
+                    <!-- 开关 2：触控输入 -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_md"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/remote_gate_input_title"
+                                android:textColor="@color/text_primary"
+                                android:textSize="@dimen/text_body" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/remote_gate_input_desc"
+                                android:textColor="@color/text_muted"
+                                android:textSize="@dimen/text_caption" />
+                        </LinearLayout>
+
+                        <androidx.appcompat.widget.SwitchCompat
+                            android:id="@+id/sw_allow_input"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" />
+                    </LinearLayout>
+
+                    <!-- 开关 3：写入修改 -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_md"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/remote_gate_write_title"
+                                android:textColor="@color/text_primary"
+                                android:textSize="@dimen/text_body" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/remote_gate_write_desc"
+                                android:textColor="@color/text_muted"
+                                android:textSize="@dimen/text_caption" />
+                        </LinearLayout>
+
+                        <androidx.appcompat.widget.SwitchCompat
+                            android:id="@+id/sw_allow_write"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" />
+                    </LinearLayout>
+
+                    <!-- 会话时长 15 / 30 / 60 分钟 -->
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_md"
+                        android:text="@string/remote_ttl_label"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="@dimen/text_caption" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_xs"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btn_ttl_15"
+                            style="@style/Widget.Uestcit.Button.Ghost"
+                            android:layout_width="0dp"
+                            android:layout_height="48dp"
+                            android:layout_marginEnd="@dimen/space_sm"
+                            android:layout_weight="1"
+                            android:text="@string/remote_ttl_15" />
+
+                        <Button
+                            android:id="@+id/btn_ttl_30"
+                            style="@style/Widget.Uestcit.Button.Ghost"
+                            android:layout_width="0dp"
+                            android:layout_height="48dp"
+                            android:layout_marginEnd="@dimen/space_sm"
+                            android:layout_weight="1"
+                            android:text="@string/remote_ttl_30" />
+
+                        <Button
+                            android:id="@+id/btn_ttl_60"
+                            style="@style/Widget.Uestcit.Button.Ghost"
+                            android:layout_width="0dp"
+                            android:layout_height="48dp"
+                            android:layout_weight="1"
+                            android:text="@string/remote_ttl_60" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- 卡片 5：实时审计日志流 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_lg"
+                    android:background="@drawable/bg_card"
+                    android:orientation="vertical"
+                    android:padding="@dimen/space_lg">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:fontFamily="sans-serif-medium"
+                            android:text="@string/remote_card_log_title"
+                            android:textColor="@color/text_primary"
+                            android:textSize="@dimen/text_item_title" />
+
+                        <Button
+                            android:id="@+id/btn_clear_log"
+                            style="@style/Widget.Uestcit.Button.Ghost"
+                            android:layout_width="wrap_content"
+                            android:layout_height="44dp"
+                            android:minHeight="44dp"
+                            android:text="@string/remote_btn_clear_log" />
+                    </LinearLayout>
+
+                    <ScrollView
+                        android:layout_width="match_parent"
+                        android:layout_height="220dp"
+                        android:layout_marginTop="@dimen/space_sm"
+                        android:background="@color/log_bg"
+                        android:padding="@dimen/space_md">
+
+                        <TextView
+                            android:id="@+id/tv_audit_log"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="monospace"
+                            android:lineSpacingExtra="4dp"
+                            android:text="@string/remote_log_empty"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="16sp" />
+                    </ScrollView>
+                </LinearLayout>
+            </LinearLayout>
+        </ScrollView>
+    </LinearLayout>
+</LinearLayout>

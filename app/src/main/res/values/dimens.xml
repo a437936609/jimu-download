@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      753-820A 车机：1920×1080 @160dpi（1sp≈1px）。
+      顶部 ~56px 为原车透明系统状态栏（09:58 / 4G 游客），底部 136px 为原车空调 Dock。
+    -->
+    <dimen name="text_caption">18sp</dimen>
+    <dimen name="text_secondary">20sp</dimen>
+    <dimen name="text_body">24sp</dimen>
+    <dimen name="text_item_title">26sp</dimen>
+    <dimen name="text_button">24sp</dimen>
+    <dimen name="text_title">32sp</dimen>
+    <dimen name="text_symbol">36sp</dimen>
+
+    <dimen name="space_xs">4dp</dimen>
+    <dimen name="space_sm">8dp</dimen>
+    <dimen name="space_md">12dp</dimen>
+    <dimen name="space_lg">16dp</dimen>
+    <dimen name="space_xl">24dp</dimen>
+
+    <!-- 现代圆角体系 -->
+    <dimen name="radius_sm">10dp</dimen>
+    <dimen name="radius_md">14dp</dimen>
+    <dimen name="radius_lg">18dp</dimen>
+    <dimen name="radius_pill">999dp</dimen>
+
+    <!-- 顶栏状态栏安全区：避免与车机顶部 09:58 / 4G 游客 叠字 -->
+    <dimen name="safe_status_bar_top">56dp</dimen>
+
+    <dimen name="btn_min_height">56dp</dimen>
+    <dimen name="toolbar_height">72dp</dimen>
+    <dimen name="list_row_min_height">88dp</dimen>
+    <dimen name="quick_action_height">88dp</dimen>
+    <dimen name="quick_action_icon_size">28dp</dimen>
+    <dimen name="quick_action_icon_wrap_size">52dp</dimen>
+    <dimen name="settings_row_min_height">80dp</dimen>
+    <dimen name="log_panel_height">180dp</dimen>
+    <dimen name="log_bar_collapsed_height">44dp</dimen>
+
+    <!-- 内存分析数值列：24sp 下车机宽屏；过窄会把「123.6 MB」折成两行 -->
+    <dimen name="mem_col_pss">148dp</dimen>
+    <dimen name="mem_col_cpu">104dp</dimen>
+    <dimen name="mem_col_proc">72dp</dimen>
+</resources>

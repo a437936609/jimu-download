@@ -3,89 +3,173 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/bg"
-    android:orientation="vertical"
-    android:padding="20dp">
+    android:orientation="vertical">
 
-    <TextView
-        android:id="@+id/text_title"
+    <!-- 顶栏：含 56dp 状态栏安全区 -->
+    <LinearLayout
+        android:id="@+id/header_bar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:fontFamily="sans-serif-condensed"
-        android:textColor="@color/text_primary"
-        android:textSize="22sp"
-        android:textStyle="bold" />
+        android:background="@drawable/bg_header_cockpit"
+        android:orientation="vertical"
+        android:paddingLeft="@dimen/space_xl"
+        android:paddingTop="@dimen/safe_status_bar_top"
+        android:paddingRight="@dimen/space_xl"
+        android:paddingBottom="@dimen/space_lg">
 
-    <TextView
-        android:id="@+id/text_hint"
+        <TextView
+            android:id="@+id/text_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_sm"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:maxLines="1"
+            android:textColor="@color/text_primary"
+            android:textSize="@dimen/text_title"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/text_hint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_xs"
+            android:maxLines="3"
+            android:textColor="@color/text_secondary"
+            android:textSize="@dimen/text_secondary" />
+    </LinearLayout>
+
+    <View
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:paddingTop="4dp"
-        android:textColor="@color/text_secondary"
-        android:textSize="13sp" />
+        android:layout_height="1dp"
+        android:background="@color/divider" />
 
     <LinearLayout
         android:id="@+id/panel_single"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="0dp"
+        android:layout_marginLeft="@dimen/space_xl"
+        android:layout_marginTop="@dimen/space_xl"
+        android:layout_marginRight="@dimen/space_xl"
+        android:layout_marginBottom="@dimen/space_md"
+        android:layout_weight="1"
         android:orientation="vertical"
-        android:paddingTop="16dp"
         android:visibility="gone">
 
-        <TextView
-            android:id="@+id/text_target_label"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textColor="@color/text_primary"
-            android:textSize="18sp"
-            android:textStyle="bold" />
+            android:background="@drawable/bg_card"
+            android:baselineAligned="false"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="@dimen/space_xl">
 
-        <TextView
-            android:id="@+id/text_target_pkg"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingTop="4dp"
-            android:textColor="@color/text_secondary"
-            android:textSize="13sp" />
+            <ImageView
+                android:id="@+id/img_target_icon"
+                android:layout_width="72dp"
+                android:layout_height="72dp"
+                android:contentDescription="@null"
+                android:scaleType="fitCenter" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/space_lg"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/text_target_label"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:textColor="@color/text_primary"
+                    android:textSize="@dimen/text_item_title"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/text_target_pkg"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_xs"
+                    android:ellipsize="end"
+                    android:fontFamily="monospace"
+                    android:maxLines="2"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="@dimen/text_caption" />
+            </LinearLayout>
+        </LinearLayout>
 
         <TextView
             android:id="@+id/text_target_status"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingTop="8dp"
+            android:layout_marginTop="@dimen/space_md"
+            android:background="@drawable/bg_card"
+            android:ellipsize="end"
+            android:maxLines="3"
+            android:padding="@dimen/space_lg"
             android:textColor="@color/text_secondary"
-            android:textSize="13sp" />
+            android:textSize="@dimen/text_secondary" />
 
         <LinearLayout
+            android:id="@+id/panel_request_actions"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:paddingTop="12dp">
+            android:layout_marginTop="@dimen/space_xl"
+            android:orientation="horizontal">
 
             <Button
-                android:id="@+id/btn_allow"
+                android:id="@+id/btn_allow_finish"
                 style="@style/Widget.Uestcit.Button.Accent"
                 android:layout_width="0dp"
-                android:layout_height="48dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="@dimen/space_md"
                 android:layout_weight="1"
-                android:text="@string/btn_unknown_allow" />
+                android:maxLines="2"
+                android:minHeight="@dimen/btn_min_height"
+                android:text="@string/grant_permissions_allow" />
 
             <Button
-                android:id="@+id/btn_deny"
+                android:id="@+id/btn_deny_once"
                 style="@style/Widget.Uestcit.Button.Ghost"
                 android:layout_width="0dp"
-                android:layout_height="48dp"
-                android:layout_marginLeft="12dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="@dimen/space_md"
                 android:layout_weight="1"
-                android:text="@string/btn_unknown_deny" />
+                android:maxLines="2"
+                android:minHeight="@dimen/btn_min_height"
+                android:text="@string/grant_permissions_deny_once" />
+
+            <Button
+                android:id="@+id/btn_deny_forever"
+                style="@style/Widget.Uestcit.Button.Ghost"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1.2"
+                android:maxLines="2"
+                android:minHeight="@dimen/btn_min_height"
+                android:text="@string/grant_permissions_deny_forever" />
         </LinearLayout>
 
         <Button
-            android:id="@+id/btn_allow_finish"
-            style="@style/Widget.Uestcit.Button.Accent"
+            android:id="@+id/btn_deny"
+            style="@style/Widget.Uestcit.Button.Ghost"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:layout_marginTop="8dp"
-            android:text="@string/btn_unknown_allow_finish" />
+            android:layout_height="@dimen/btn_min_height"
+            android:text="@string/btn_unknown_deny"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/btn_allow"
+            style="@style/Widget.Uestcit.Button.Ghost"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/btn_min_height"
+            android:layout_marginTop="@dimen/space_sm"
+            android:text="@string/btn_unknown_allow"
+            android:visibility="gone" />
     </LinearLayout>
 
     <LinearLayout
@@ -94,38 +178,70 @@
         android:layout_height="0dp"
         android:layout_weight="1"
         android:orientation="vertical"
-        android:paddingTop="12dp"
+        android:paddingLeft="@dimen/space_xl"
+        android:paddingTop="@dimen/space_md"
+        android:paddingRight="@dimen/space_xl"
+        android:paddingBottom="@dimen/space_md"
         android:visibility="gone">
 
         <Button
             android:id="@+id/btn_refresh_list"
             style="@style/Widget.Uestcit.Button.Ghost"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_width="wrap_content"
+            android:layout_height="@dimen/btn_min_height"
+            android:layout_gravity="end"
+            android:minWidth="160dp"
             android:text="@string/btn_unknown_refresh" />
 
         <ListView
             android:id="@+id/list_entries"
             android:layout_width="match_parent"
             android:layout_height="0dp"
+            android:layout_marginTop="@dimen/space_md"
             android:layout_weight="1"
-            android:divider="@color/divider"
-            android:dividerHeight="1dp" />
+            android:divider="@android:color/transparent"
+            android:dividerHeight="10dp" />
     </LinearLayout>
 
     <TextView
         android:id="@+id/text_log"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingTop="8dp"
-        android:textColor="@color/text_muted"
+        android:layout_marginLeft="@dimen/space_xl"
+        android:layout_marginRight="@dimen/space_xl"
+        android:layout_marginBottom="@dimen/space_sm"
+        android:background="@drawable/bg_log_surface"
+        android:ellipsize="end"
+        android:fontFamily="monospace"
+        android:maxLines="2"
+        android:padding="@dimen/space_md"
+        android:textColor="@color/text_secondary"
         android:textIsSelectable="true"
-        android:textSize="11sp" />
+        android:textSize="@dimen/text_caption"
+        android:visibility="gone" />
 
-    <Button
-        android:id="@+id/btn_close"
-        style="@style/Widget.Uestcit.Button.Ghost"
+    <View
         android:layout_width="match_parent"
-        android:layout_height="48dp"
-        android:text="@string/btn_unknown_close" />
+        android:layout_height="1dp"
+        android:background="@color/divider" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/bg_elevated"
+        android:gravity="end"
+        android:orientation="horizontal"
+        android:paddingLeft="@dimen/space_xl"
+        android:paddingTop="@dimen/space_md"
+        android:paddingRight="@dimen/space_xl"
+        android:paddingBottom="@dimen/space_md">
+
+        <Button
+            android:id="@+id/btn_close"
+            style="@style/Widget.Uestcit.Button.Ghost"
+            android:layout_width="wrap_content"
+            android:layout_height="@dimen/btn_min_height"
+            android:minWidth="160dp"
+            android:text="@string/btn_unknown_close" />
+    </LinearLayout>
 </LinearLayout>

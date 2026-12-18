@@ -5,24 +5,31 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageInstaller;
-import android.graphics.Canvas;
-import android.graphics.Paint;
-import android.graphics.Rect;
+import android.content.res.ColorStateList;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Editable;
+import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.ImageView;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
+
+import com.uestcit.download.perm.SpecialAppOps;
+import com.uestcit.download.remote.RemoteMcpActivity;
+import com.uestcit.download.remote.RemoteMcpStatus;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -31,8 +38,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * 横屏主屏：仅应用清单（下拉刷新 + 上拉分页）与底部日志。
- * 自更新 / 未知来源在 {@link SettingsActivity}；清单 Base 固定官网 apps/。
+ * 横屏座舱主屏：2×4 Bento 常用功能磁贴（含第 8 格远程 MCP 实时状态卡）、
+ * 现代宽卡片应用清单（下拉刷新 + 上拉分页）与默认折叠的单行/可展开日志抽屉。
+ * 自更新 / 厂内工具位于 {@link SettingsActivity}；清单 Base 固定官网 apps/。
  */
 public class MainActivity extends AppCompatActivity {
 
@@ -52,6 +60,23 @@ public class MainActivity extends AppCompatActivity {
     private TextView textEmptyApps;
     private AppsAdapter appsAdapter;
 
+    // 远程 MCP 实时状态视图（顶栏胶囊 + 第 8 格 Bento 磁贴）
+    private View pillRemoteMcp;
+    private View dotRemoteMcp;
+    private TextView textRemoteMcpPill;
+    private View quickRemoteMcpTile;
+    private View quickRemoteMcpIconWrap;
+    private ImageView quickRemoteMcpIcon;
+    private TextView quickRemoteMcpHint;
+    private View quickRemoteMcpDot;
+
+    // 可折叠底部日志抽屉
+    private ScrollView logScroll;
+    private TextView textLogLatest;
+    private TextView textLogToggle;
+    private Button btnToggleLog;
+    private boolean logExpanded;
+
     private final List<AppCatalogClient.AppEntry> allApps = new ArrayList<>();
     private int displayedCount;
     private boolean loadingMore;
@@ -69,18 +94,72 @@ public class MainActivity extends AppCompatActivity {
         }
     };
 
+    private final BroadcastReceiver remoteMcpStateReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            refreshRemoteMcpUi();
+        }
+    };
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+        UiChrome.applyCockpitChrome(this, R.id.header_bar);
 
         installer = new DownloadInstaller(this);
         catalogClient = new AppCatalogClient(this);
         updateChecker = new UpdateChecker(this);
 
         TextView logView = findViewById(R.id.log_view);
-        ScrollView logScroll = findViewById(R.id.log_scroll);
+        logScroll = findViewById(R.id.log_scroll);
+        textLogLatest = findViewById(R.id.text_log_latest);
+        textLogToggle = findViewById(R.id.text_log_toggle);
+        btnToggleLog = findViewById(R.id.btn_toggle_log);
         uiLog = new UiLog(logView, logScroll);
+
+        // 将 UiLog 顶行（最新日志）同步镜像到折叠状态条，不改动 UiLog 实现
+        logView.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                if (s == null || s.length() == 0) {
+                    textLogLatest.setText(R.string.home_log_empty);
+                    return;
+                }
+                String raw = s.toString();
+                int nl = raw.indexOf('\n');
+                String first = nl >= 0 ? raw.substring(0, nl) : raw;
+                textLogLatest.setText(first.trim());
+            }
+        });
+
+        View.OnClickListener toggleLogClick = v -> setLogExpanded(!logExpanded);
+        btnToggleLog.setOnClickListener(toggleLogClick);
+        findViewById(R.id.log_bar).setOnClickListener(toggleLogClick);
+        setLogExpanded(false);
+
+        // 远程 MCP 顶栏胶囊与第 8 格磁贴
+        pillRemoteMcp = findViewById(R.id.pill_remote_mcp);
+        dotRemoteMcp = findViewById(R.id.dot_remote_mcp);
+        textRemoteMcpPill = findViewById(R.id.text_remote_mcp_pill);
+        quickRemoteMcpTile = findViewById(R.id.quick_remote_mcp);
+        quickRemoteMcpIconWrap = findViewById(R.id.quick_remote_mcp_icon_wrap);
+        quickRemoteMcpIcon = findViewById(R.id.quick_remote_mcp_icon);
+        quickRemoteMcpHint = findViewById(R.id.quick_remote_mcp_hint);
+        quickRemoteMcpDot = findViewById(R.id.quick_remote_mcp_dot);
+
+        View.OnClickListener openRemoteMcp = v ->
+                startActivity(new Intent(this, RemoteMcpActivity.class));
+        quickRemoteMcpTile.setOnClickListener(openRemoteMcp);
+        pillRemoteMcp.setOnClickListener(openRemoteMcp);
 
         swipeApps = findViewById(R.id.swipe_apps);
         listApps = findViewById(R.id.list_apps);
@@ -89,9 +168,10 @@ public class MainActivity extends AppCompatActivity {
         listApps.setLayoutManager(new LinearLayoutManager(this));
         appsAdapter = new AppsAdapter();
         listApps.setAdapter(appsAdapter);
-        listApps.addItemDecoration(new DividerDecoration());
 
-        swipeApps.setColorSchemeColors(0xFF2BB673);
+        swipeApps.setColorSchemeColors(ContextCompat.getColor(this, R.color.accent));
+        swipeApps.setProgressBackgroundColorSchemeColor(
+                ContextCompat.getColor(this, R.color.card_surface));
         swipeApps.setOnRefreshListener(this::refreshApps);
 
         listApps.addOnScrollListener(new RecyclerView.OnScrollListener() {
@@ -114,6 +194,26 @@ public class MainActivity extends AppCompatActivity {
 
         findViewById(R.id.btn_settings).setOnClickListener(v ->
                 startActivity(new Intent(this, SettingsActivity.class)));
+        findViewById(R.id.quick_app_manage).setOnClickListener(v ->
+                startActivity(new Intent(this, AppListActivity.class)));
+        findViewById(R.id.quick_unknown_sources).setOnClickListener(v ->
+                startActivity(new Intent(this, UnknownSourcesActivity.class)));
+        findViewById(R.id.quick_qr_apk_transfer).setOnClickListener(v ->
+                startActivity(new Intent(this, QrApkTransferActivity.class)));
+        findViewById(R.id.quick_usb_apk_install).setOnClickListener(v ->
+                startActivity(new Intent(this, UsbApkInstallActivity.class)));
+        findViewById(R.id.quick_mem_stats).setOnClickListener(v ->
+                startActivity(new Intent(this, ProcessMemStatsActivity.class)));
+        findViewById(R.id.quick_junk_clean).setOnClickListener(v ->
+                startActivity(new Intent(this, JunkCleanActivity.class)));
+        findViewById(R.id.quick_auto_start).setOnClickListener(v -> {
+            Intent intent = new Intent(this, ManageAppOpActivity.class);
+            intent.putExtra(ManageAppOpActivity.EXTRA_KIND_PERMISSION,
+                    SpecialAppOps.AUTO_START.permission);
+            startActivity(intent);
+        });
+
+        refreshRemoteMcpUi();
 
         uiLog.log(installer.describeInstallPermission());
         io.execute(() -> {
@@ -130,12 +230,25 @@ public class MainActivity extends AppCompatActivity {
         super.onStart();
         registerReceiver(installStatusReceiver,
                 new IntentFilter(InstallResultReceiver.ACTION_INSTALL_UI));
+        registerReceiver(remoteMcpStateReceiver,
+                new IntentFilter(RemoteMcpStatus.ACTION_STATE_CHANGED));
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshRemoteMcpUi();
     }
 
     @Override
     protected void onStop() {
         try {
             unregisterReceiver(installStatusReceiver);
+        } catch (Exception ignored) {
+            // 未注册时忽略
+        }
+        try {
+            unregisterReceiver(remoteMcpStateReceiver);
         } catch (Exception ignored) {
             // 未注册时忽略
         }
@@ -146,6 +259,77 @@ public class MainActivity extends AppCompatActivity {
     protected void onDestroy() {
         io.shutdownNow();
         super.onDestroy();
+    }
+
+    private void setLogExpanded(boolean expanded) {
+        logExpanded = expanded;
+        logScroll.setVisibility(expanded ? View.VISIBLE : View.GONE);
+        btnToggleLog.setText(expanded
+                ? R.string.home_log_toggle_collapse
+                : R.string.home_log_toggle_expand);
+        textLogToggle.setText(expanded
+                ? R.string.home_log_bar_collapse
+                : R.string.home_log_bar_expand);
+    }
+
+    /** 根据 {@link RemoteMcpStatus} 实时刷新顶栏状态胶囊与第 8 格磁贴。 */
+    private void refreshRemoteMcpUi() {
+        int state = RemoteMcpStatus.getState();
+        String hint = RemoteMcpStatus.getShortHint();
+        String pairCode = RemoteMcpStatus.getPairCodeDisplay();
+        String peer = RemoteMcpStatus.getPeerName();
+
+        if (state == RemoteMcpStatus.STATE_PAIRED) {
+            quickRemoteMcpTile.setBackgroundResource(R.drawable.bg_quick_action_danger);
+            quickRemoteMcpIconWrap.setBackgroundResource(R.drawable.bg_quick_icon_danger);
+            quickRemoteMcpIcon.setImageTintList(ColorStateList.valueOf(
+                    ContextCompat.getColor(this, R.color.danger)));
+            quickRemoteMcpHint.setTextColor(ContextCompat.getColor(this, R.color.danger));
+            quickRemoteMcpHint.setText(!TextUtils.isEmpty(hint)
+                    ? hint
+                    : (!TextUtils.isEmpty(peer) ? ("已连接 · " + peer) : getString(R.string.home_mcp_pill_paired)));
+            quickRemoteMcpDot.setBackgroundResource(R.drawable.bg_dot_danger);
+            quickRemoteMcpDot.setVisibility(View.VISIBLE);
+
+            pillRemoteMcp.setBackgroundResource(R.drawable.bg_pill_danger);
+            dotRemoteMcp.setBackgroundResource(R.drawable.bg_dot_danger);
+            textRemoteMcpPill.setTextColor(ContextCompat.getColor(this, R.color.danger));
+            textRemoteMcpPill.setText(!TextUtils.isEmpty(hint)
+                    ? ("MCP · " + hint)
+                    : getString(R.string.home_mcp_pill_paired));
+            pillRemoteMcp.setVisibility(View.VISIBLE);
+        } else if (state == RemoteMcpStatus.STATE_WAITING_PAIR) {
+            quickRemoteMcpTile.setBackgroundResource(R.drawable.bg_quick_action_warn);
+            quickRemoteMcpIconWrap.setBackgroundResource(R.drawable.bg_quick_icon_warn);
+            quickRemoteMcpIcon.setImageTintList(ColorStateList.valueOf(
+                    ContextCompat.getColor(this, R.color.status_warn)));
+            quickRemoteMcpHint.setTextColor(ContextCompat.getColor(this, R.color.status_warn));
+            String waitingHint = !TextUtils.isEmpty(hint)
+                    ? hint
+                    : (!TextUtils.isEmpty(pairCode) ? ("待配对 · " + pairCode) : getString(R.string.home_mcp_pill_waiting));
+            quickRemoteMcpHint.setText(waitingHint);
+            quickRemoteMcpDot.setBackgroundResource(R.drawable.bg_dot_warn);
+            quickRemoteMcpDot.setVisibility(View.VISIBLE);
+
+            pillRemoteMcp.setBackgroundResource(R.drawable.bg_pill_warn);
+            dotRemoteMcp.setBackgroundResource(R.drawable.bg_dot_warn);
+            textRemoteMcpPill.setTextColor(ContextCompat.getColor(this, R.color.status_warn));
+            textRemoteMcpPill.setText(!TextUtils.isEmpty(pairCode)
+                    ? (getString(R.string.home_mcp_pill_waiting) + " · " + pairCode)
+                    : waitingHint);
+            pillRemoteMcp.setVisibility(View.VISIBLE);
+        } else {
+            quickRemoteMcpTile.setBackgroundResource(R.drawable.bg_quick_action);
+            quickRemoteMcpIconWrap.setBackgroundResource(R.drawable.bg_quick_icon);
+            quickRemoteMcpIcon.setImageTintList(ColorStateList.valueOf(
+                    ContextCompat.getColor(this, R.color.accent)));
+            quickRemoteMcpHint.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
+            quickRemoteMcpHint.setText(!TextUtils.isEmpty(hint)
+                    ? hint
+                    : getString(R.string.home_quick_remote_mcp_hint));
+            quickRemoteMcpDot.setVisibility(View.GONE);
+            pillRemoteMcp.setVisibility(View.GONE);
+        }
     }
 
     /** 下拉 / 首次：重新拉清单并重置分页。 */
@@ -346,16 +530,19 @@ public class MainActivity extends AppCompatActivity {
             switch (state) {
                 case NOT_INSTALLED:
                     tv.setText("未安装");
-                    tv.setTextColor(getColor(R.color.status_info));
+                    tv.setTextColor(ContextCompat.getColor(MainActivity.this, R.color.status_info));
+                    tv.setBackgroundResource(R.drawable.bg_pill_info);
                     break;
                 case UPDATE_AVAILABLE:
                     tv.setText("可更新");
-                    tv.setTextColor(getColor(R.color.status_warn));
+                    tv.setTextColor(ContextCompat.getColor(MainActivity.this, R.color.status_warn));
+                    tv.setBackgroundResource(R.drawable.bg_pill_warn);
                     break;
                 case UP_TO_DATE:
                 default:
                     tv.setText("已最新");
-                    tv.setTextColor(getColor(R.color.status_ok));
+                    tv.setTextColor(ContextCompat.getColor(MainActivity.this, R.color.status_ok));
+                    tv.setBackgroundResource(R.drawable.bg_pill_ok);
                     break;
             }
         }
@@ -382,39 +569,6 @@ public class MainActivity extends AppCompatActivity {
         FooterVH(View itemView) {
             super(itemView);
             text = itemView.findViewById(R.id.item_footer_text);
-        }
-    }
-
-    /** 列表行底部分割线（非卡片）。 */
-    private final class DividerDecoration extends RecyclerView.ItemDecoration {
-        private final Paint paint = new Paint();
-
-        DividerDecoration() {
-            paint.setColor(getColor(R.color.divider));
-        }
-
-        @Override
-        public void getItemOffsets(@NonNull Rect outRect, @NonNull View view,
-                                   @NonNull RecyclerView parent,
-                                   @NonNull RecyclerView.State state) {
-            outRect.bottom = 1;
-        }
-
-        @Override
-        public void onDraw(@NonNull Canvas c, @NonNull RecyclerView parent,
-                           @NonNull RecyclerView.State state) {
-            int left = parent.getPaddingLeft() + dp(24);
-            int right = parent.getWidth() - parent.getPaddingRight() - dp(24);
-            int childCount = parent.getChildCount();
-            for (int i = 0; i < childCount; i++) {
-                View child = parent.getChildAt(i);
-                float top = child.getBottom();
-                c.drawRect(left, top, right, top + 1, paint);
-            }
-        }
-
-        private int dp(int v) {
-            return Math.round(v * getResources().getDisplayMetrics().density);
         }
     }
 }

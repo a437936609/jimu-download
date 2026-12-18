@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- AndroidManifest 与 remote_accessibility_config.xml 引用的无障碍服务文案 -->
+    <string name="remote_a11y_label">积木远程 MCP 辅助</string>
+    <string name="remote_a11y_desc">仅在手动开启「远程 MCP 调试」时按需导出界面控件树与输入中文文本；默认不启动、不上传任何数据。</string>
+
+    <!-- 标题与通知栏 -->
+    <string name="remote_mcp_title">远程 MCP 调试</string>
+    <string name="remote_mcp_subtitle">一次性配对 · 全屏红框警戒 · 双引擎 ADB/探测</string>
+    <string name="remote_btn_back">返回</string>
+    <string name="remote_notif_channel_name">远程 MCP 调试会话</string>
+    <string name="remote_notif_channel_desc">显示远程调试运行状态与一键立即断开操作</string>
+    <string name="remote_notif_title_waiting">远程 MCP 等待配对</string>
+    <string name="remote_notif_title_paired">远程 MCP 已连接（全屏红框警戒）</string>
+
+    <!-- 状态徽章 -->
+    <string name="remote_state_stopped">已关闭</string>
+    <string name="remote_state_waiting">等待配对</string>
+    <string name="remote_state_paired">远程已连接</string>
+
+    <!-- 左栏：主开关与一次性配对 -->
+    <string name="remote_card_session_title">会话控制与一次性配对码</string>
+    <string name="remote_btn_start_service">开启远程 MCP（生成一次性配对码）</string>
+    <string name="remote_btn_disconnect_now">立即断开</string>
+    <string name="remote_btn_stop_service">立即断开并关闭远程 MCP</string>
+    <string name="remote_pair_code_label">一次性配对码（用过即废，绝不保存）</string>
+    <string name="remote_pair_code_placeholder">---- ----</string>
+    <string name="remote_btn_refresh_code">刷新配对码</string>
+    <string name="remote_btn_extend_ttl">续期 +30分</string>
+    <string name="remote_countdown_stopped">服务未开启 · 点击上方按钮手动开启</string>
+    <string name="remote_qr_caption">配对信息二维码</string>
+    <string name="remote_paired_banner_default">● 全屏红框警戒已开启 · 远程客户端控制中</string>
+
+    <!-- 首次开启安全确认弹窗 -->
+    <string name="remote_confirm_title">开启远程 MCP 调试？</string>
+    <string name="remote_confirm_message">远程 MCP 仅在您主动开启后运行，绝不开机自启：\n\n1. 每次开启随机生成 8 位一次性配对码，电脑认领后立即作废且绝不写入磁盘。\n2. 电脑成功配对后，车机屏幕四周将立即显示醒目【全屏红框】与顶部【立即断开】按钮。\n3. 您可以随时在右侧关闭 Shell、触控或写入开关，或一键断开终止全部控制。</string>
+    <string name="remote_confirm_ok">确认开启</string>
+    <string name="remote_confirm_cancel">取消</string>
+
+    <!-- 左栏：自定义转发与局域网 -->
+    <string name="remote_card_network_title">公网自定义转发 &amp; 局域网直连</string>
+    <string name="remote_relay_url_label">自定义转发服务器地址（留空则仅局域网直连）</string>
+    <string name="remote_relay_url_hint">例如：https://relay.your-domain.com 或 http://192.168.1.10:18754</string>
+    <string name="remote_relay_secret_label">可选接入密钥（X-Relay-Secret）</string>
+    <string name="remote_relay_secret_hint">未设置服务端密钥时留空</string>
+    <string name="remote_btn_save_relay">保存并重连转发</string>
+    <string name="remote_lan_title">局域网 / USB 转发直连</string>
+
+    <!-- 右栏：系统能力一键准备 -->
+    <string name="remote_card_caps_title">车机底层调试能力（一键就绪）</string>
+    <string name="remote_btn_enable_adb">开启无线 ADB 5555</string>
+    <string name="remote_btn_auth_key">授权环回 ADB 密钥</string>
+    <string name="remote_btn_enable_a11y">开启无障碍 UI 树</string>
+    <string name="remote_cap_checking">检查中…</string>
+
+    <!-- 右栏：权限门闸与会话时长 -->
+    <string name="remote_card_gates_title">远程权限门闸 &amp; 会话有效期</string>
+    <string name="remote_gate_shell_title">允许 Shell / 环回 ADB 命令</string>
+    <string name="remote_gate_shell_desc">控制 shell.exec 与 logcat 采集</string>
+    <string name="remote_gate_input_title">允许远程触控与按键注入</string>
+    <string name="remote_gate_input_desc">控制点击、滑动、按键与中文输入</string>
+    <string name="remote_gate_write_title">允许写入与系统修改</string>
+    <string name="remote_gate_write_desc">控制装包、强停、文件写入、无线 ADB 与 AdaptAPI 写</string>
+    <string name="remote_ttl_label">默认会话时长</string>
+    <string name="remote_ttl_15">15 分钟</string>
+    <string name="remote_ttl_30">30 分钟</string>
+    <string name="remote_ttl_60">60 分钟</string>
+
+    <!-- 右栏：审计日志 -->
+    <string name="remote_card_log_title">实时审计日志</string>
+    <string name="remote_btn_clear_log">清空</string>
+    <string name="remote_log_empty">暂无审计记录，开启服务后将在此实时显示配对与 RPC 操作。</string>
+</resources>

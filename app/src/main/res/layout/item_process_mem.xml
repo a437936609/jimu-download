@@ -1,15 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 内存分析列表行：应用名 / 包名 / PSS / CPU / 进程数 -->
+<!-- 内存分析列表卡片行：应用名 / 包名 / PSS / CPU / 进程数（paddingLeft/Right=20dp 对齐表头 24+20=44dp） -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:background="@drawable/bg_card"
     android:gravity="center_vertical"
-    android:minHeight="56dp"
+    android:minHeight="80dp"
     android:orientation="horizontal"
-    android:paddingLeft="16dp"
-    android:paddingTop="8dp"
-    android:paddingRight="16dp"
-    android:paddingBottom="8dp">
+    android:paddingLeft="20dp"
+    android:paddingTop="@dimen/space_md"
+    android:paddingRight="20dp"
+    android:paddingBottom="@dimen/space_md">
 
     <LinearLayout
         android:layout_width="0dp"
@@ -24,40 +25,52 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:textColor="@color/text_primary"
-            android:textSize="16sp" />
+            android:textSize="@dimen/text_body"
+            android:textStyle="bold" />
 
         <TextView
             android:id="@+id/text_proc_pkg"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
             android:ellipsize="middle"
+            android:fontFamily="monospace"
             android:maxLines="1"
-            android:paddingTop="2dp"
             android:textColor="@color/text_muted"
-            android:textSize="12sp" />
+            android:textSize="@dimen/text_caption" />
     </LinearLayout>
 
     <TextView
         android:id="@+id/text_proc_pss"
-        android:layout_width="96dp"
+        android:layout_width="@dimen/mem_col_pss"
         android:layout_height="wrap_content"
-        android:gravity="end"
+        android:fontFamily="monospace"
+        android:gravity="end|center_vertical"
+        android:maxLines="1"
+        android:singleLine="true"
         android:textColor="@color/text_primary"
-        android:textSize="15sp" />
+        android:textSize="@dimen/text_body" />
 
     <TextView
         android:id="@+id/text_proc_cpu"
-        android:layout_width="72dp"
+        android:layout_width="@dimen/mem_col_cpu"
         android:layout_height="wrap_content"
-        android:gravity="end"
+        android:fontFamily="monospace"
+        android:gravity="end|center_vertical"
+        android:maxLines="1"
+        android:singleLine="true"
         android:textColor="@color/accent"
-        android:textSize="15sp" />
+        android:textSize="@dimen/text_body"
+        android:textStyle="bold" />
 
     <TextView
         android:id="@+id/text_proc_count"
-        android:layout_width="48dp"
+        android:layout_width="@dimen/mem_col_proc"
         android:layout_height="wrap_content"
-        android:gravity="end"
+        android:fontFamily="monospace"
+        android:gravity="end|center_vertical"
+        android:maxLines="1"
+        android:singleLine="true"
         android:textColor="@color/text_secondary"
-        android:textSize="13sp" />
+        android:textSize="@dimen/text_secondary" />
 </LinearLayout>

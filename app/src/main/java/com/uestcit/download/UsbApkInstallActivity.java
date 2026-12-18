@@ -223,7 +223,9 @@ public class UsbApkInstallActivity extends AppCompatActivity {
             h.name.setText(e.displayName);
             boolean isSel = !e.directory && selected != null
                     && selected.getAbsolutePath().equals(e.file.getAbsolutePath());
-            h.itemView.setBackgroundColor(isSel ? 0x332BB673 : Color.TRANSPARENT);
+            h.itemView.setBackgroundResource(isSel
+                    ? R.drawable.bg_card_selected
+                    : R.drawable.bg_card_clickable);
             h.itemView.setOnClickListener(v -> {
                 if (e.directory) {
                     enterDir(e.file);

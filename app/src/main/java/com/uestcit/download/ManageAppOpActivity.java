@@ -1,8 +1,7 @@
 package com.uestcit.download;
 
 import android.content.Intent;
-import android.content.pm.PackageManager;
-import android.net.Uri;
+import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.TextUtils;
@@ -10,6 +9,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
+import android.widget.ImageView;
 import android.widget.ListView;
 import android.widget.Switch;
 import android.widget.TextView;
@@ -18,6 +18,8 @@ import android.widget.Toast;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 
+import com.uestcit.download.perm.PermissionNeverAsk;
+import com.uestcit.download.perm.RequesterPackage;
 import com.uestcit.download.perm.SpecialAppOps;
 
 import java.util.ArrayList;
@@ -26,13 +28,19 @@ import java.util.List;
 /**
  * 特殊权限授权页备选实现（无 Settings.apk 时申请会没反应）。
  * <p>
- * 注册对应 Intent，但不设高 priority、不禁用系统组件；有多个处理器时由系统选择器让用户选。
- * 覆盖：悬浮窗、改系统设置、使用情况、通知监听、勿扰策略。
- * 带 {@code package:} data → 单包允许/拒绝；无 data → 候选包列表。
+ * 申请模式三选项：同意 / 本次拒绝 / 拒绝并不再提醒（后者写入 {@link PermissionNeverAsk}）。
+ * 管理列表模式（如设置→开机自启）仍为全量开关列表。
  */
 public final class ManageAppOpActivity extends AppCompatActivity {
 
+    /**
+     * 显式指定 {@link SpecialAppOps.Kind#permission}（设置「开机自启」入口用）。
+     * 优先于 action 解析。
+     */
+    public static final String EXTRA_KIND_PERMISSION = "kind_permission";
+
     private SpecialAppOps ops;
+    private PermissionNeverAsk neverAsk;
     private SpecialAppOps.Kind kind;
     private TextView textTitle;
     private TextView textHint;
@@ -40,10 +48,16 @@ public final class ManageAppOpActivity extends AppCompatActivity {
     private TextView textTargetLabel;
     private TextView textTargetPkg;
     private TextView textTargetStatus;
+    private ImageView imgTargetIcon;
     private View panelSingle;
     private View panelList;
+    private View panelRequestActions;
+    private View btnAllowStay;
     private ListView listView;
     private EntryAdapter adapter;
+
+    /** true=外部应用申请；false=管理列表。 */
+    private boolean requestMode;
 
     @Nullable
     private String targetPackage;
@@ -53,6 +67,7 @@ public final class ManageAppOpActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_manage_app_op);
         ops = new SpecialAppOps(this);
+        neverAsk = new PermissionNeverAsk(this);
 
         textTitle = findViewById(R.id.text_title);
         textHint = findViewById(R.id.text_hint);
@@ -60,8 +75,11 @@ public final class ManageAppOpActivity extends AppCompatActivity {
         textTargetLabel = findViewById(R.id.text_target_label);
         textTargetPkg = findViewById(R.id.text_target_pkg);
         textTargetStatus = findViewById(R.id.text_target_status);
+        imgTargetIcon = findViewById(R.id.img_target_icon);
         panelSingle = findViewById(R.id.panel_single);
         panelList = findViewById(R.id.panel_list);
+        panelRequestActions = findViewById(R.id.panel_request_actions);
+        btnAllowStay = findViewById(R.id.btn_allow);
         listView = findViewById(R.id.list_entries);
         adapter = new EntryAdapter();
         listView.setAdapter(adapter);
@@ -70,9 +88,13 @@ public final class ManageAppOpActivity extends AppCompatActivity {
             setResult(RESULT_CANCELED);
             finish();
         });
-        findViewById(R.id.btn_allow).setOnClickListener(v -> applySingle(true, false));
-        findViewById(R.id.btn_deny).setOnClickListener(v -> applySingle(false, false));
-        findViewById(R.id.btn_allow_finish).setOnClickListener(v -> applySingle(true, true));
+        findViewById(R.id.btn_allow_finish).setOnClickListener(v ->
+                applyRequest(true, false));
+        findViewById(R.id.btn_deny_once).setOnClickListener(v ->
+                applyRequest(false, false));
+        findViewById(R.id.btn_deny_forever).setOnClickListener(v ->
+                applyRequest(false, true));
+        btnAllowStay.setOnClickListener(v -> applySingleStay(true));
         findViewById(R.id.btn_refresh_list).setOnClickListener(v -> refreshList());
 
         bindFromIntent(getIntent());
@@ -88,39 +110,42 @@ public final class ManageAppOpActivity extends AppCompatActivity {
     private void bindFromIntent(Intent intent) {
         kind = resolveKind(intent);
         textTitle.setText(kind.label);
-        textHint.setText(getString(R.string.hint_manage_app_op, kind.label));
 
-        targetPackage = extractTargetPackage(intent);
-        // 无 data 时用 callingPackage（应用 startActivityForResult 申请本权限）
-        if (TextUtils.isEmpty(targetPackage)) {
-            String caller = getCallingPackage();
-            if (!TextUtils.isEmpty(caller) && !getPackageName().equals(caller)) {
-                targetPackage = caller;
+        targetPackage = RequesterPackage.resolve(this, intent);
+        requestMode = !TextUtils.isEmpty(targetPackage);
+
+        if (requestMode) {
+            // 已选「不再提醒」：静默拒绝并返回，对齐运行时 USER_FIXED
+            if (neverAsk.isSet(targetPackage, kind.permission)) {
+                setResult(RESULT_CANCELED);
+                finish();
+                return;
             }
-        }
-
-        StringBuilder head = new StringBuilder();
-        head.append("action=").append(intent != null ? intent.getAction() : null)
-                .append('\n');
-        String caller = getCallingPackage();
-        if (!TextUtils.isEmpty(caller)) {
-            head.append("caller=").append(caller).append('\n');
-        }
-        head.append("systemUid=").append(ops.isSystemUid()).append('\n');
-        textLog.setText(head.toString());
-
-        if (!TextUtils.isEmpty(targetPackage)) {
+            CharSequence appLabel = RequesterPackage.label(this, targetPackage);
+            textHint.setText(getString(R.string.hint_manage_app_op_request, appLabel, kind.label));
             panelSingle.setVisibility(View.VISIBLE);
             panelList.setVisibility(View.GONE);
+            panelRequestActions.setVisibility(View.VISIBLE);
+            btnAllowStay.setVisibility(View.GONE);
+            textLog.setVisibility(View.GONE);
             bindSingle(targetPackage);
         } else {
+            textHint.setText(getString(R.string.hint_manage_app_op, kind.label));
             panelSingle.setVisibility(View.GONE);
             panelList.setVisibility(View.VISIBLE);
+            textLog.setVisibility(View.GONE);
             refreshList();
         }
     }
 
     private static SpecialAppOps.Kind resolveKind(@Nullable Intent intent) {
+        if (intent != null) {
+            String kindPerm = intent.getStringExtra(EXTRA_KIND_PERMISSION);
+            SpecialAppOps.Kind byExtra = SpecialAppOps.findByPermission(kindPerm);
+            if (byExtra != null) {
+                return byExtra;
+            }
+        }
         String action = intent != null ? intent.getAction() : null;
         if (Settings.ACTION_MANAGE_WRITE_SETTINGS.equals(action)) {
             return SpecialAppOps.WRITE_SETTINGS;
@@ -128,7 +153,6 @@ public final class ManageAppOpActivity extends AppCompatActivity {
         if (Settings.ACTION_USAGE_ACCESS_SETTINGS.equals(action)) {
             return SpecialAppOps.USAGE_STATS;
         }
-        // 通知监听设置（无 Settings 时备选）
         if ("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS".equals(action)
                 || Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS.equals(action)) {
             return SpecialAppOps.NOTIFICATION_LISTENER;
@@ -138,68 +162,70 @@ public final class ManageAppOpActivity extends AppCompatActivity {
                 .equals(action)) {
             return SpecialAppOps.NOTIFICATION_POLICY;
         }
-        // 默认悬浮窗（含 ACTION_MANAGE_OVERLAY_PERMISSION）
         return SpecialAppOps.OVERLAY;
-    }
-
-    @Nullable
-    static String extractTargetPackage(@Nullable Intent intent) {
-        if (intent == null) {
-            return null;
-        }
-        Uri data = intent.getData();
-        if (data != null && "package".equals(data.getScheme())) {
-            String ssp = data.getSchemeSpecificPart();
-            if (!TextUtils.isEmpty(ssp)) {
-                return ssp;
-            }
-        }
-        String extra = intent.getStringExtra(Intent.EXTRA_PACKAGE_NAME);
-        if (TextUtils.isEmpty(extra)) {
-            extra = intent.getStringExtra("android.intent.extra.PACKAGE_NAME");
-        }
-        return TextUtils.isEmpty(extra) ? null : extra;
     }
 
     private void bindSingle(String pkg) {
         textTargetPkg.setText(pkg);
-        String label = pkg;
-        try {
-            CharSequence l = getPackageManager().getApplicationLabel(
-                    getPackageManager().getApplicationInfo(pkg, 0));
-            if (l != null) {
-                label = l.toString();
-            }
-        } catch (PackageManager.NameNotFoundException e) {
-            label = pkg + "（未安装）";
+        textTargetLabel.setText(RequesterPackage.label(this, pkg));
+        Drawable icon = RequesterPackage.icon(this, pkg);
+        if (icon != null) {
+            imgTargetIcon.setVisibility(View.VISIBLE);
+            imgTargetIcon.setImageDrawable(icon);
+        } else {
+            imgTargetIcon.setVisibility(View.GONE);
         }
-        textTargetLabel.setText(label);
         textTargetStatus.setText(ops.describe(pkg, kind));
     }
 
-    private void applySingle(boolean allow, boolean finishAfter) {
+    /**
+     * 申请模式三选项落盘后返回。
+     *
+     * @param allow      true=同意
+     * @param neverAgain true=拒绝并不再提醒
+     */
+    private void applyRequest(boolean allow, boolean neverAgain) {
+        if (TextUtils.isEmpty(targetPackage) || kind == null) {
+            return;
+        }
+        boolean changed = false;
+        if (allow) {
+            String result = ops.setAllowed(targetPackage, kind, true);
+            changed = ops.isAllowed(targetPackage, kind);
+            if (changed) {
+                neverAsk.clear(targetPackage, kind.permission);
+            }
+            Toast.makeText(this, result, Toast.LENGTH_SHORT).show();
+        } else {
+            String result = ops.setAllowed(targetPackage, kind, false);
+            changed = !ops.isAllowed(targetPackage, kind);
+            if (changed && neverAgain) {
+                neverAsk.set(targetPackage, kind.permission);
+            } else if (changed) {
+                neverAsk.clear(targetPackage, kind.permission);
+            }
+            Toast.makeText(this, result, Toast.LENGTH_SHORT).show();
+        }
+        setResult(allow && changed ? RESULT_OK : RESULT_CANCELED);
+        finish();
+    }
+
+    /** 管理场景：允许后留在本页（当前申请模式不用）。 */
+    private void applySingleStay(boolean allow) {
         if (TextUtils.isEmpty(targetPackage) || kind == null) {
             return;
         }
         String result = ops.setAllowed(targetPackage, kind, allow);
-        appendLog(result + "\n");
-        bindSingle(targetPackage);
-        Toast.makeText(this, result, Toast.LENGTH_SHORT).show();
-        if (finishAfter) {
-            setResult(RESULT_OK);
-            finish();
+        if (ops.isAllowed(targetPackage, kind) == allow) {
+            neverAsk.clear(targetPackage, kind.permission);
         }
+        Toast.makeText(this, result, Toast.LENGTH_SHORT).show();
+        bindSingle(targetPackage);
     }
 
     private void refreshList() {
         List<SpecialAppOps.Entry> entries = ops.listDeclaring(kind);
         adapter.setItems(entries);
-        appendLog("列表刷新：" + entries.size() + " 包\n");
-    }
-
-    private void appendLog(String line) {
-        CharSequence cur = textLog.getText();
-        textLog.setText(cur == null ? line : cur.toString() + line);
     }
 
     private final class EntryAdapter extends BaseAdapter {
@@ -248,8 +274,10 @@ public final class ManageAppOpActivity extends AppCompatActivity {
                     return;
                 }
                 String msg = ops.setAllowed(e.packageName, kind, isChecked);
+                if (ops.isAllowed(e.packageName, kind) == isChecked) {
+                    neverAsk.clear(e.packageName, kind.permission);
+                }
                 Toast.makeText(ManageAppOpActivity.this, msg, Toast.LENGTH_SHORT).show();
-                appendLog(msg + "\n");
                 refreshList();
             });
             return v;

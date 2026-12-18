@@ -52,6 +52,8 @@ public final class DownloadInstaller {
 
     /** 等待 PackageInstaller 终态（对齐 ecarx.upgrade ~120s）。 */
     private static final long INSTALL_WAIT_MS = 120_000L;
+    private static final java.util.Set<String> BUSY_DOWNLOAD_URLS =
+            java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
 
     public interface Progress {
         void onProgress(String line);
@@ -130,60 +132,89 @@ public final class DownloadInstaller {
             throw new IllegalArgumentException("URL 为空");
         }
         String trimmed = urlStr.trim();
-        if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
+        if (!BUSY_DOWNLOAD_URLS.add(trimmed)) {
+            throw new IllegalStateException("同一下载任务正在进行，请稍候");
+        }
+        try {
+            return downloadLocked(trimmed, defaultName, progress);
+        } finally {
+            BUSY_DOWNLOAD_URLS.remove(trimmed);
+        }
+    }
+
+    private File downloadLocked(String urlStr, String defaultName, Progress progress)
+            throws Exception {
+        if (!urlStr.startsWith("http://") && !urlStr.startsWith("https://")) {
             throw new IllegalArgumentException("仅支持 http/https");
         }
-        URL url = new URL(trimmed);
+        URL url = new URL(urlStr);
         String name = guessFileName(url.getPath(), defaultName);
         File dir = new File(context.getExternalFilesDir(null), "downloads");
         if (!dir.exists() && !dir.mkdirs()) {
             throw new IllegalStateException("无法创建 downloads 目录: " + dir);
         }
-        File outFile = new File(dir, name);
-        Log.i(TAG, "download start url=" + trimmed + " → " + outFile.getAbsolutePath());
+        File outFile = File.createTempFile("dl-", "-" + name, dir);
+        Log.i(TAG, "download start url=" + urlStr + " → " + outFile.getAbsolutePath());
         progress.onProgress("正在下载…\n");
 
-        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-        conn.setConnectTimeout(20000);
-        conn.setReadTimeout(60000);
-        conn.setInstanceFollowRedirects(true);
-        conn.connect();
-        int code = conn.getResponseCode();
-        if (code < 200 || code >= 300) {
-            throw new IllegalStateException("HTTP " + code);
-        }
-        long total = conn.getContentLength();
-        try (InputStream in = conn.getInputStream();
-             OutputStream out = new FileOutputStream(outFile)) {
-            byte[] buf = new byte[8192];
-            long read = 0;
-            int n;
-            long lastReport = 0;
-            while ((n = in.read(buf)) >= 0) {
-                out.write(buf, 0, n);
-                read += n;
-                if (read - lastReport > 512 * 1024 || read == total) {
-                    if (total > 0) {
-                        progress.onProgress(String.format(Locale.US,
-                                "进度 %.0f%%\n",
-                                100.0 * read / total));
-                    } else {
-                        progress.onProgress("正在下载…\n");
-                    }
-                    lastReport = read;
-                }
+        HttpURLConnection conn = null;
+        boolean keepFile = false;
+        try {
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setConnectTimeout(20000);
+            conn.setReadTimeout(60000);
+            conn.setInstanceFollowRedirects(true);
+            conn.connect();
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 300) {
+                throw new IllegalStateException("HTTP " + code);
             }
+            long total = conn.getContentLength();
+            try (InputStream in = conn.getInputStream();
+                 OutputStream out = new FileOutputStream(outFile)) {
+                byte[] buf = new byte[8192];
+                long read = 0;
+                int n;
+                long lastReport = 0;
+                while ((n = in.read(buf)) >= 0) {
+                    out.write(buf, 0, n);
+                    read += n;
+                    if (total > 0 && read > total) {
+                        throw new IllegalStateException("下载内容超过声明大小");
+                    }
+                    if (read - lastReport > 512 * 1024 || read == total) {
+                        if (total > 0) {
+                            progress.onProgress(String.format(Locale.US,
+                                    "进度 %.0f%%\n",
+                                    100.0 * read / total));
+                        } else {
+                            progress.onProgress("正在下载…\n");
+                        }
+                        lastReport = read;
+                    }
+                }
+                if (total >= 0 && read != total) {
+                    throw new IllegalStateException("下载内容不完整");
+                }
+                out.flush();
+            }
+            Log.i(TAG, "download done size=" + outFile.length());
+            progress.onProgress("下载完成\n");
+            if (name.toLowerCase(Locale.US).endsWith(".apk")) {
+                assertLooksLikeZipApk(outFile);
+            }
+            keepFile = true;
         } finally {
-            conn.disconnect();
-        }
-        Log.i(TAG, "download done size=" + outFile.length());
-        progress.onProgress("下载完成\n");
-        if (name.toLowerCase(Locale.US).endsWith(".apk")) {
-            assertLooksLikeZipApk(outFile);
+            if (conn != null) {
+                conn.disconnect();
+            }
+            if (!keepFile && outFile.isFile() && !outFile.delete()) {
+                Log.w(TAG, "failed download cleanup: " + outFile.getName());
+            }
         }
 
         try {
-            File pubFile = publicDownloadTwin(name);
+            File pubFile = publicDownloadTwin(outFile.getName());
             File pub = pubFile.getParentFile();
             if (pub != null && (pub.exists() || pub.mkdirs())) {
                 copyFile(outFile, pubFile);
@@ -248,7 +279,7 @@ public final class DownloadInstaller {
             return fail;
         } catch (Exception e) {
             Log.w(TAG, "PackageInstaller 失败，回退 ACTION_VIEW", e);
-            progress.onProgress("改用确认安装…\n");
+            progress.onProgress("系统安装器未响应，改用确认安装…\n");
         }
 
         // ACTION_VIEW：FileProvider 仅覆盖私有/公共 Download；U 盘先拷再装
@@ -339,11 +370,17 @@ public final class DownloadInstaller {
             status.setAction(InstallResultReceiver.ACTION_INSTALL_STATUS);
             // 仅下载落盘包在 SUCCESS 后删除；U 盘源不塞路径
             if (deleteOnSuccess) {
-                status.putExtra(InstallResultReceiver.EXTRA_APK_PATH,
-                        apk.getAbsolutePath());
+                String privatePath = apk.getAbsolutePath();
+                String publicPath = null;
                 File twin = publicDownloadTwin(apk.getName());
-                status.putExtra(InstallResultReceiver.EXTRA_PUBLIC_APK_PATH,
-                        twin.getAbsolutePath());
+                if (twin.isFile()) {
+                    publicPath = twin.getAbsolutePath();
+                    status.putExtra(InstallResultReceiver.EXTRA_PUBLIC_APK_PATH,
+                            publicPath);
+                }
+                status.putExtra(InstallResultReceiver.EXTRA_APK_PATH, privatePath);
+                InstallResultReceiver.trackSuccessPaths(sessionId,
+                        privatePath, publicPath);
             }
             int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
             if (Build.VERSION.SDK_INT >= 31) {
@@ -383,7 +420,9 @@ public final class DownloadInstaller {
             Log.i(TAG, "install done ok=" + ok + " " + summary);
             return summary;
         } finally {
-            InstallResultReceiver.unregister(sessionId);
+            if (InstallResultReceiver.wasSignaled(waiter)) {
+                InstallResultReceiver.unregister(sessionId);
+            }
         }
     }
 
@@ -405,7 +444,7 @@ public final class DownloadInstaller {
             throw new IllegalStateException("无法创建 downloads");
         }
         String name = ApkFileNames.normalizeInstallFileName(apk.getName());
-        File dest = new File(privateDir, name);
+        File dest = File.createTempFile("view-", "-" + name, privateDir);
         copyFile(apk, dest);
         Log.i(TAG, "copied for FileProvider: " + dest.getName());
         return dest;
@@ -487,6 +526,9 @@ public final class DownloadInstaller {
     }
 
     private static String sanitize(String name) {
+        if (name == null || name.trim().isEmpty()) {
+            return "download.apk";
+        }
         return name.replaceAll("[^a-zA-Z0-9._\\-\\u4e00-\\u9fff]", "_");
     }
 

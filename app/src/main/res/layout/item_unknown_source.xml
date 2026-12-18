@@ -2,11 +2,14 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@color/bg"
+    android:background="@drawable/bg_card"
     android:gravity="center_vertical"
-    android:minHeight="56dp"
+    android:minHeight="@dimen/list_row_min_height"
     android:orientation="horizontal"
-    android:padding="10dp">
+    android:paddingLeft="@dimen/space_xl"
+    android:paddingTop="@dimen/space_md"
+    android:paddingRight="@dimen/space_xl"
+    android:paddingBottom="@dimen/space_md">
 
     <LinearLayout
         android:layout_width="0dp"
@@ -18,21 +21,29 @@
             android:id="@+id/item_unknown_label"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
             android:textColor="@color/text_primary"
-            android:textSize="15sp"
+            android:textSize="@dimen/text_item_title"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/item_unknown_pkg"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingTop="2dp"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:fontFamily="monospace"
+            android:maxLines="1"
             android:textColor="@color/text_secondary"
-            android:textSize="11sp" />
+            android:textSize="@dimen/text_caption" />
     </LinearLayout>
 
     <Switch
         android:id="@+id/item_unknown_switch"
         android:layout_width="wrap_content"
-        android:layout_height="wrap_content" />
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/space_lg"
+        android:minWidth="64dp"
+        android:minHeight="@dimen/btn_min_height" />
 </LinearLayout>

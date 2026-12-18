@@ -26,18 +26,21 @@ import java.util.Map;
  * 采集系统可用内存与各运行中应用的 PSS / CPU 占用。
  * <p>
  * 内存：{@link ActivityManager#getMemoryInfo} + {@code /proc/meminfo}（优先 MemAvailable）+
- * {@link ActivityManager#getProcessMemoryInfo} 的 totalPss。<br>
+ * {@link ActivityManager#getProcessMemoryInfo} 的 totalPss（可选；全量 PSS 极贵，应由调用方分频）。
+ * <br>
  * CPU：对 {@code /proc/[pid]/stat} 与 {@code /proc/stat} 做两次采样求差（需 system UID
  * 才能读其它进程；间隔约 {@link #CPU_SAMPLE_MS}）。
  */
 public final class ProcessMemStatsCollector {
 
-    /** CPU 两次采样间隔；过短抖动大，过长刷新慢。 */
-    private static final int CPU_SAMPLE_MS = 450;
+    /** CPU 两次采样间隔；略短可降低单次占用墙钟，抖动仍可接受。 */
+    private static final int CPU_SAMPLE_MS = 250;
 
     private final Context context;
     private final ActivityManager am;
     private final PackageManager pm;
+    /** 包名/进程名 → 显示名，避免每帧打 PackageManager。 */
+    private final Map<String, String> labelCache = new HashMap<>();
 
     public ProcessMemStatsCollector(Context context) {
         this.context = context.getApplicationContext();
@@ -46,16 +49,28 @@ public final class ProcessMemStatsCollector {
     }
 
     /**
-     * 同步采集一帧；含 CPU 采样休眠，须在后台线程调用。
+     * 同步采集一帧（含 PSS）；含 CPU 采样休眠，须在后台线程调用。
      *
      * @return 系统汇总 + 按包聚合的进程行；失败时 entries 可能为空但 system 仍尽量有值
      */
     public Snapshot collect() {
+        return collect(true, null);
+    }
+
+    /**
+     * 同步采集一帧；含 CPU 采样休眠，须在后台线程调用。
+     *
+     * @param wantPss         true 时调用昂贵的 {@link ActivityManager#getProcessMemoryInfo}；
+     *                        false 时用 {@code cachedPssByKey} 填 PSS（缺省为 0）
+     * @param cachedPssByKey  上次按包 key 缓存的 totalPssKb；可为 null
+     * @return 系统汇总 + 按包聚合的进程行
+     */
+    public Snapshot collect(boolean wantPss, Map<String, Long> cachedPssByKey) {
         SystemMem system = readSystemMem();
         List<RunningAppProcessInfo> procs = listRunningProcesses();
         if (procs.isEmpty()) {
             return new Snapshot(system, Collections.<AppMemEntry>emptyList(),
-                    Process.myUid() == Process.SYSTEM_UID, "无运行中进程");
+                    Process.myUid() == Process.SYSTEM_UID, "无运行中进程", wantPss);
         }
 
         Map<Integer, Long> cpu1 = readPidCpuJiffies(procs);
@@ -69,15 +84,18 @@ public final class ProcessMemStatsCollector {
         long total2 = readTotalCpuJiffies();
         long totalDelta = Math.max(1L, total2 - total1);
 
-        int[] pids = new int[procs.size()];
-        for (int i = 0; i < procs.size(); i++) {
-            pids[i] = procs.get(i).pid;
-        }
         Debug.MemoryInfo[] memInfos = null;
-        try {
-            memInfos = am.getProcessMemoryInfo(pids);
-        } catch (Throwable ignored) {
-            // 非 system 或 stub 失败时仍展示进程名，PSS=0
+        if (wantPss) {
+            int[] pids = new int[procs.size()];
+            for (int i = 0; i < procs.size(); i++) {
+                pids[i] = procs.get(i).pid;
+            }
+            try {
+                // 全量 PSS 会触发 AMS 扫 smaps，勿高频调用
+                memInfos = am.getProcessMemoryInfo(pids);
+            } catch (Throwable ignored) {
+                // 非 system 或 stub 失败时仍展示进程名，PSS=0
+            }
         }
 
         // key=包名（无包名则用 processName）→ 聚合
@@ -103,6 +121,16 @@ public final class ProcessMemStatsCollector {
             }
         }
 
+        // 本帧未采 PSS 时复用上次按 key 的缓存，避免列表内存列被清零
+        if (!wantPss && cachedPssByKey != null && !cachedPssByKey.isEmpty()) {
+            for (AppMemEntry e : byKey.values()) {
+                Long cached = cachedPssByKey.get(e.key);
+                if (cached != null) {
+                    e.totalPssKb = cached;
+                }
+            }
+        }
+
         List<AppMemEntry> entries = new ArrayList<>(byKey.values());
         for (AppMemEntry e : entries) {
             e.cpuPercent = 100f * e.cpuJiffies / (float) totalDelta;
@@ -115,7 +143,7 @@ public final class ProcessMemStatsCollector {
             }
         });
         return new Snapshot(system, entries,
-                Process.myUid() == Process.SYSTEM_UID, null);
+                Process.myUid() == Process.SYSTEM_UID, null, wantPss);
     }
 
     private SystemMem readSystemMem() {
@@ -174,19 +202,30 @@ public final class ProcessMemStatsCollector {
     }
 
     private String resolveLabel(String packageName, String processName) {
+        String cacheKey = !TextUtils.isEmpty(packageName) ? packageName
+                : (processName != null ? processName : "?");
+        String cached = labelCache.get(cacheKey);
+        if (cached != null) {
+            return cached;
+        }
+        String label;
         if (!TextUtils.isEmpty(packageName)) {
             try {
                 ApplicationInfo ai = pm.getApplicationInfo(packageName, 0);
-                CharSequence label = pm.getApplicationLabel(ai);
-                if (label != null && label.length() > 0) {
-                    return label.toString();
+                CharSequence lbl = pm.getApplicationLabel(ai);
+                if (lbl != null && lbl.length() > 0) {
+                    label = lbl.toString();
+                } else {
+                    label = packageName;
                 }
             } catch (PackageManager.NameNotFoundException ignored) {
-                // 用包名
+                label = packageName;
             }
-            return packageName;
+        } else {
+            label = processName != null ? processName : "?";
         }
-        return processName != null ? processName : "?";
+        labelCache.put(cacheKey, label);
+        return label;
     }
 
     /** pid → utime+stime（jiffies）。 */
@@ -322,12 +361,16 @@ public final class ProcessMemStatsCollector {
         public final boolean systemUid;
         /** 非致命提示（如无进程）。 */
         public final String note;
+        /** 本帧是否实际调用了 getProcessMemoryInfo。 */
+        public final boolean pssFresh;
 
-        Snapshot(SystemMem system, List<AppMemEntry> entries, boolean systemUid, String note) {
+        Snapshot(SystemMem system, List<AppMemEntry> entries, boolean systemUid, String note,
+                boolean pssFresh) {
             this.system = system;
             this.entries = entries;
             this.systemUid = systemUid;
             this.note = note;
+            this.pssFresh = pssFresh;
         }
     }
 

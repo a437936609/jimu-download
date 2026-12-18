@@ -4,7 +4,11 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInstaller;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
+
+import androidx.annotation.Nullable;
 
 import java.io.File;
 import java.util.concurrent.ConcurrentHashMap;
@@ -45,21 +49,37 @@ public final class InstallResultReceiver extends BroadcastReceiver {
 
     private static final String TAG = "InstallResult";
 
+    private static final int MAX_APK_PATH_LENGTH = 4096;
+    private static final long RESULT_RETENTION_MS = 10 * 60_000L;
+    private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
+
     /** sessionId → 等待者；由 {@link DownloadInstaller} 在 commit 前注册。 */
     private static final ConcurrentHashMap<Integer, Waiter> WAITERS =
             new ConcurrentHashMap<>();
 
     /** 单次安装会话等待槽。 */
     public static final class Waiter {
+        final int sessionId;
         final CountDownLatch latch = new CountDownLatch(1);
         volatile int status = PackageInstaller.STATUS_FAILURE;
         volatile String message = "";
+        volatile String privatePath;
+        volatile String publicPath;
+
+        Waiter(int sessionId) {
+            this.sessionId = sessionId;
+        }
     }
 
     /** commit 前注册；返回的 Waiter 用于 {@link #await}。 */
     public static Waiter register(int sessionId) {
-        Waiter w = new Waiter();
-        WAITERS.put(sessionId, w);
+        Waiter w = new Waiter(sessionId);
+        Waiter previous = WAITERS.put(sessionId, w);
+        if (previous != null) {
+            previous.status = PackageInstaller.STATUS_FAILURE;
+            previous.message = "安装会话被替换";
+            previous.latch.countDown();
+        }
         return w;
     }
 
@@ -80,6 +100,8 @@ public final class InstallResultReceiver extends BroadcastReceiver {
         }
         boolean signaled = waiter.latch.await(timeoutMs, TimeUnit.MILLISECONDS);
         if (!signaled) {
+            MAIN_HANDLER.postDelayed(() -> WAITERS.remove(
+                    waiter.sessionId, waiter), RESULT_RETENTION_MS);
             return false;
         }
         return waiter.status == PackageInstaller.STATUS_SUCCESS;
@@ -106,6 +128,12 @@ public final class InstallResultReceiver extends BroadcastReceiver {
         String msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
         String pkg = intent.getStringExtra(PackageInstaller.EXTRA_PACKAGE_NAME);
         int sessionId = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1);
+        if (status == PackageInstaller.STATUS_SUCCESS && !trustedSuccessPaths(sessionId,
+                intent.getStringExtra(EXTRA_APK_PATH),
+                intent.getStringExtra(EXTRA_PUBLIC_APK_PATH))) {
+            signalFailure(sessionId, "安装成功回执无效");
+            return;
+        }
         Log.i(TAG, "session=" + sessionId
                 + " status=" + InstallStatusFormatter.statusName(status)
                 + " pkg=" + pkg
@@ -114,7 +142,7 @@ public final class InstallResultReceiver extends BroadcastReceiver {
         // 静默失败时系统可能要求确认：拉起界面，继续等最终 SUCCESS/FAILURE
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
-            if (confirm != null) {
+            if (confirm != null && wForSession(sessionId) != null) {
                 confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 try {
                     context.startActivity(confirm);
@@ -127,7 +155,7 @@ public final class InstallResultReceiver extends BroadcastReceiver {
             return;
         }
 
-        Waiter w = sessionId >= 0 ? WAITERS.get(sessionId) : null;
+        Waiter w = wForSession(sessionId);
         if (w != null) {
             w.status = status;
             w.message = msg != null ? msg : "";
@@ -150,6 +178,43 @@ public final class InstallResultReceiver extends BroadcastReceiver {
         context.sendBroadcast(broadcast);
     }
 
+    @Nullable
+    private static Waiter wForSession(int sessionId) {
+        return sessionId >= 0 ? WAITERS.get(sessionId) : null;
+    }
+
+    private static boolean trustedSuccessPaths(int sessionId, String privatePath,
+                                               String publicPath) {
+        if (sessionId < 0 || !hasSafePath(privatePath) || !hasSafePath(publicPath)) {
+            return false;
+        }
+        Waiter waiter = WAITERS.get(sessionId);
+        if (waiter == null) {
+            return false;
+        }
+        boolean suppliedCleanup = privatePath != null || publicPath != null;
+        boolean trackedCleanup = waiter.privatePath != null || waiter.publicPath != null;
+        if (suppliedCleanup != trackedCleanup) {
+            return false;
+        }
+        return (privatePath == null || privatePath.equals(waiter.privatePath))
+                && (publicPath == null || publicPath.equals(waiter.publicPath));
+    }
+
+    static void trackSuccessPaths(int sessionId, @Nullable String privatePath,
+                                  @Nullable String publicPath) {
+        Waiter waiter = sessionId >= 0 ? WAITERS.get(sessionId) : null;
+        if (waiter != null) {
+            waiter.privatePath = privatePath;
+            waiter.publicPath = publicPath;
+        }
+    }
+
+    private static boolean hasSafePath(@Nullable String path) {
+        return path == null || (path.length() <= MAX_APK_PATH_LENGTH
+                && !path.contains("\n") && !path.contains("\r"));
+    }
+
     private static void signalFailure(int sessionId, String message) {
         Waiter w = sessionId >= 0 ? WAITERS.get(sessionId) : null;
         if (w != null) {
@@ -165,7 +230,7 @@ public final class InstallResultReceiver extends BroadcastReceiver {
             return;
         }
         File f = new File(path);
-        if (!f.exists()) {
+        if (path.length() > MAX_APK_PATH_LENGTH || !f.isFile()) {
             return;
         }
         if (f.delete()) {
