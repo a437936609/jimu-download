@@ -24,15 +24,15 @@
 
 | 首页（2×4 Bento 磁贴 + 折叠日志） | 远程 MCP 待配对（一次性配对码 + 二维码） |
 |---|---|
-| ![首页](docs/screenshots/01-main.png) | ![远程 MCP 待配对](docs/screenshots/06-remote-mcp-waiting.png) |
+| ![首页](docs/screenshots/01-main.webp) | ![远程 MCP 待配对](docs/screenshots/06-remote-mcp-waiting.webp) |
 
 | 远程 MCP 已连接（全屏红框 + 顶栏一键断开） | 设置页（双栏卡片 + 厂内工具） |
 |---|---|
-| ![全屏红框提醒](docs/screenshots/07-remote-mcp-connected.png) | ![设置页](docs/screenshots/02-settings.png) |
+| ![全屏红框提醒](docs/screenshots/07-remote-mcp-connected.webp) | ![设置页](docs/screenshots/02-settings.webp) |
 
 | 应用管理 | 内存分析 | 权限管理 |
 |---|---|---|
-| ![应用管理](docs/screenshots/03-apps.png) | ![内存分析](docs/screenshots/04-mem.png) | ![权限管理](docs/screenshots/05-perms.png) |
+| ![应用管理](docs/screenshots/03-apps.webp) | ![内存分析](docs/screenshots/04-mem.webp) | ![权限管理](docs/screenshots/05-perms.webp) |
 
 ---
 
