@@ -1,9 +1,11 @@
-﻿# Screenshots
+﻿# Screenshots（v1.2.0 现代车机座舱 UI）
 
-| File | Description |
-|------|-------------|
-| `01-main.png` | Main · catalog install / update |
-| `02-settings.png` | Settings · management / analysis / transfer |
-| `03-apps.png` | App manager |
-| `04-mem.png` | Memory analysis |
-| `05-perms.png` | Permissions |
+| 文件 | 说明 |
+|------|------|
+| `01-main.png` | 首页 · 2×4 常用功能 Bento 磁贴（含远程 MCP）、应用清单与折叠日志条 |
+| `02-settings.png` | 设置 · 双栏卡片、版本自更新与厂内工具（含远程 MCP 入口） |
+| `03-apps.png` | 应用管理 · 卡片化列表、过滤胶囊与系统/停用标签 |
+| `04-mem.png` | 内存分析 · 整机内存概览与各应用 PSS / CPU 排行 |
+| `05-perms.png` | 权限管理 · 通知、未知来源、存储与自启权限开关 |
+| `06-remote-mcp-waiting.png` | 远程 MCP 调试 · 8 位一次性配对码、二维码、自定义转发地址与「转发在线」态 |
+| `07-remote-mcp-connected.png` | 远程 MCP 已连接态 · 全屏红框警戒 + 顶部「立即断开」胶囊 + 首页红卡联动 |

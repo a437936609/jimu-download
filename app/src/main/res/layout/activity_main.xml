@@ -1,67 +1,526 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg"
-    android:orientation="vertical">
+    android:background="@color/bg">
 
-    <!-- 顶栏：品牌 + 免费/学习研究短注 + 设置 -->
+    <!-- 顶部座舱标题栏：含 56dp 状态栏安全区，与原车透明顶栏自然融合 -->
     <LinearLayout
+        android:id="@+id/header_bar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/bg_elevated"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingLeft="24dp"
-        android:paddingTop="10dp"
-        android:paddingRight="16dp"
-        android:paddingBottom="10dp">
+        android:layout_alignParentTop="true"
+        android:background="@drawable/bg_header_cockpit"
+        android:orientation="vertical"
+        android:paddingTop="@dimen/safe_status_bar_top">
 
         <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical">
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/toolbar_height"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingLeft="@dimen/space_xl"
+            android:paddingRight="@dimen/space_xl">
 
-            <TextView
-                android:id="@+id/title"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:fontFamily="sans-serif-condensed"
-                android:text="@string/app_name"
-                android:textColor="@color/text_primary"
-                android:textSize="22sp"
-                android:textStyle="bold" />
+            <!-- 左侧品牌图标与标题 -->
+            <FrameLayout
+                android:layout_width="50dp"
+                android:layout_height="50dp"
+                android:background="@drawable/bg_quick_icon">
 
-            <TextView
-                android:id="@+id/text_disclaimer_short"
-                android:layout_width="match_parent"
+                <ImageView
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@string/app_name"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_launcher_fg" />
+            </FrameLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:text="@string/disclaimer_short"
-                android:textColor="@color/text_muted"
-                android:textSize="12sp" />
+                android:layout_marginStart="@dimen/space_md"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:maxLines="1"
+                    android:text="@string/app_name"
+                    android:textColor="@color/text_primary"
+                    android:textSize="@dimen/text_title"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/text_disclaimer_short"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="@string/disclaimer_short"
+                    android:textColor="@color/text_muted"
+                    android:textSize="@dimen/text_caption" />
+            </LinearLayout>
+
+            <!-- 实时远程 MCP 状态胶囊（仅在运行/连接时高亮显示，点之直达 RemoteMcpActivity） -->
+            <LinearLayout
+                android:id="@+id/pill_remote_mcp"
+                android:layout_width="wrap_content"
+                android:layout_height="44dp"
+                android:layout_marginEnd="@dimen/space_md"
+                android:background="@drawable/bg_pill_warn"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingLeft="@dimen/space_lg"
+                android:paddingRight="@dimen/space_lg"
+                android:visibility="gone">
+
+                <View
+                    android:id="@+id/dot_remote_mcp"
+                    android:layout_width="10dp"
+                    android:layout_height="10dp"
+                    android:background="@drawable/bg_dot_warn" />
+
+                <TextView
+                    android:id="@+id/text_remote_mcp_pill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/space_sm"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:maxLines="1"
+                    android:text="@string/home_mcp_pill_waiting"
+                    android:textColor="@color/status_warn"
+                    android:textSize="@dimen/text_secondary"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- 日志展开/收起按钮 -->
+            <Button
+                android:id="@+id/btn_toggle_log"
+                style="@style/Widget.Uestcit.Button.Ghost"
+                android:layout_width="wrap_content"
+                android:layout_height="@dimen/btn_min_height"
+                android:layout_marginEnd="@dimen/space_md"
+                android:minWidth="108dp"
+                android:text="@string/home_log_toggle_expand" />
+
+            <!-- 设置按钮 -->
+            <Button
+                android:id="@+id/btn_settings"
+                style="@style/Widget.Uestcit.Button.Ghost"
+                android:layout_width="wrap_content"
+                android:layout_height="@dimen/btn_min_height"
+                android:minWidth="112dp"
+                android:text="@string/settings" />
         </LinearLayout>
-
-        <Button
-            android:id="@+id/btn_settings"
-            style="@style/Widget.Uestcit.Button.Ghost"
-            android:layout_width="wrap_content"
-            android:layout_height="48dp"
-            android:minWidth="96dp"
-            android:text="@string/settings" />
     </LinearLayout>
 
     <View
+        android:id="@+id/header_divider"
         android:layout_width="match_parent"
         android:layout_height="1dp"
+        android:layout_below="@id/header_bar"
         android:background="@color/divider" />
 
+    <!-- 常用功能：2 行 × 4 列宽敞圆角 Bento 磁贴网格 -->
+    <LinearLayout
+        android:id="@+id/quick_actions_panel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_below="@id/header_divider"
+        android:background="@color/bg_elevated"
+        android:orientation="vertical"
+        android:paddingLeft="@dimen/space_xl"
+        android:paddingTop="@dimen/space_md"
+        android:paddingRight="@dimen/space_xl"
+        android:paddingBottom="@dimen/space_lg">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <View
+                android:layout_width="4dp"
+                android:layout_height="18dp"
+                android:background="@color/accent" />
+
+            <TextView
+                style="@style/Widget.Uestcit.SectionLabel"
+                android:layout_marginStart="@dimen/space_sm"
+                android:text="@string/home_quick_actions" />
+        </LinearLayout>
+
+        <!-- 第 1 行：应用管理 / 未知来源授权 / 二维码传 APK / U盘安装 APK -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_md"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:id="@+id/quick_app_manage"
+                style="@style/Widget.Uestcit.QuickAction"
+                android:layout_marginEnd="@dimen/space_md">
+
+                <FrameLayout style="@style/Widget.Uestcit.QuickAction.IconWrap">
+
+                    <ImageView
+                        style="@style/Widget.Uestcit.QuickAction.Icon"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_quick_apps" />
+                </FrameLayout>
+
+                <LinearLayout style="@style/Widget.Uestcit.QuickAction.Text">
+
+                    <TextView
+                        style="@style/Widget.Uestcit.QuickAction.Title"
+                        android:text="@string/settings_app_manage_entry" />
+
+                    <TextView
+                        style="@style/Widget.Uestcit.QuickAction.Hint"
+                        android:text="@string/home_quick_app_manage_hint" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/quick_unknown_sources"
+                style="@style/Widget.Uestcit.QuickAction"
+                android:layout_marginEnd="@dimen/space_md">
+
+                <FrameLayout style="@style/Widget.Uestcit.QuickAction.IconWrap">
+
+                    <ImageView
+                        style="@style/Widget.Uestcit.QuickAction.Icon"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_quick_shield" />
+                </FrameLayout>
+
+                <LinearLayout style="@style/Widget.Uestcit.QuickAction.Text">
+
+                    <TextView
+                        style="@style/Widget.Uestcit.QuickAction.Title"
+                        android:text="@string/settings_unknown_entry" />
+
+                    <TextView
+                        style="@style/Widget.Uestcit.QuickAction.Hint"
+                        android:text="@string/home_quick_unknown_hint" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/quick_qr_apk_transfer"
+                style="@style/Widget.Uestcit.QuickAction"
+                android:layout_marginEnd="@dimen/space_md">
+
+                <FrameLayout style="@style/Widget.Uestcit.QuickAction.IconWrap">
+
+                    <ImageView
+                        style="@style/Widget.Uestcit.QuickAction.Icon"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_quick_qr" />
+                </FrameLayout>
+
+                <LinearLayout style="@style/Widget.Uestcit.QuickAction.Text">
+
+                    <TextView
+                        style="@style/Widget.Uestcit.QuickAction.Title"
+                        android:text="@string/settings_qr_apk_entry" />
+
+                    <TextView
+                        style="@style/Widget.Uestcit.QuickAction.Hint"
+                        android:text="@string/home_quick_qr_apk_hint" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/quick_usb_apk_install"
+                style="@style/Widget.Uestcit.QuickAction">
+
+                <FrameLayout style="@style/Widget.Uestcit.QuickAction.IconWrap">
+
+                    <ImageView
+                        style="@style/Widget.Uestcit.QuickAction.Icon"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_quick_usb" />
+                </FrameLayout>
+
+                <LinearLayout style="@style/Widget.Uestcit.QuickAction.Text">
+
+                    <TextView
+                        style="@style/Widget.Uestcit.QuickAction.Title"
+                        android:text="@string/settings_usb_apk_entry" />
+
+                    <TextView
+                        style="@style/Widget.Uestcit.QuickAction.Hint"
+                        android:text="@string/home_quick_usb_apk_hint" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- 第 2 行：开机自启 / 内存分析 / 垃圾清理 / 远程 MCP（第 8 格实时状态卡） -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_md"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:id="@+id/quick_auto_start"
+                style="@style/Widget.Uestcit.QuickAction"
+                android:layout_marginEnd="@dimen/space_md">
+
+                <FrameLayout style="@style/Widget.Uestcit.QuickAction.IconWrap">
+
+                    <ImageView
+                        style="@style/Widget.Uestcit.QuickAction.Icon"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_quick_power" />
+                </FrameLayout>
+
+                <LinearLayout style="@style/Widget.Uestcit.QuickAction.Text">
+
+                    <TextView
+                        style="@style/Widget.Uestcit.QuickAction.Title"
+                        android:text="@string/settings_auto_start_entry" />
+
+                    <TextView
+                        style="@style/Widget.Uestcit.QuickAction.Hint"
+                        android:text="@string/home_quick_auto_start_hint" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/quick_mem_stats"
+                style="@style/Widget.Uestcit.QuickAction"
+                android:layout_marginEnd="@dimen/space_md">
+
+                <FrameLayout style="@style/Widget.Uestcit.QuickAction.IconWrap">
+
+                    <ImageView
+                        style="@style/Widget.Uestcit.QuickAction.Icon"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_quick_memory" />
+                </FrameLayout>
+
+                <LinearLayout style="@style/Widget.Uestcit.QuickAction.Text">
+
+                    <TextView
+                        style="@style/Widget.Uestcit.QuickAction.Title"
+                        android:text="@string/settings_mem_stats_entry" />
+
+                    <TextView
+                        style="@style/Widget.Uestcit.QuickAction.Hint"
+                        android:text="@string/home_quick_mem_stats_hint" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/quick_junk_clean"
+                style="@style/Widget.Uestcit.QuickAction"
+                android:layout_marginEnd="@dimen/space_md">
+
+                <FrameLayout style="@style/Widget.Uestcit.QuickAction.IconWrap">
+
+                    <ImageView
+                        style="@style/Widget.Uestcit.QuickAction.Icon"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_quick_junk" />
+                </FrameLayout>
+
+                <LinearLayout style="@style/Widget.Uestcit.QuickAction.Text">
+
+                    <TextView
+                        style="@style/Widget.Uestcit.QuickAction.Title"
+                        android:text="@string/junk_clean_entry" />
+
+                    <TextView
+                        style="@style/Widget.Uestcit.QuickAction.Hint"
+                        android:text="@string/home_quick_junk_hint" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/quick_remote_mcp"
+                style="@style/Widget.Uestcit.QuickAction">
+
+                <FrameLayout
+                    android:id="@+id/quick_remote_mcp_icon_wrap"
+                    style="@style/Widget.Uestcit.QuickAction.IconWrap">
+
+                    <ImageView
+                        android:id="@+id/quick_remote_mcp_icon"
+                        style="@style/Widget.Uestcit.QuickAction.Icon"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_quick_remote_mcp" />
+                </FrameLayout>
+
+                <LinearLayout style="@style/Widget.Uestcit.QuickAction.Text">
+
+                    <TextView
+                        android:id="@+id/quick_remote_mcp_title"
+                        style="@style/Widget.Uestcit.QuickAction.Title"
+                        android:text="@string/home_quick_remote_mcp_title" />
+
+                    <TextView
+                        android:id="@+id/quick_remote_mcp_hint"
+                        style="@style/Widget.Uestcit.QuickAction.Hint"
+                        android:text="@string/home_quick_remote_mcp_hint" />
+                </LinearLayout>
+
+                <View
+                    android:id="@+id/quick_remote_mcp_dot"
+                    android:layout_width="10dp"
+                    android:layout_height="10dp"
+                    android:layout_marginStart="@dimen/space_sm"
+                    android:background="@drawable/bg_dot_danger"
+                    android:visibility="gone" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <View
+        android:id="@+id/quick_actions_divider"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_below="@id/quick_actions_panel"
+        android:background="@color/divider" />
+
+    <!-- 底部可折叠日志区：默认收起为 44dp 单行状态条，点击展开完整可滚动日志 -->
+    <LinearLayout
+        android:id="@+id/log_container"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_alignParentBottom="true"
+        android:background="@color/log_bg"
+        android:orientation="vertical">
+
+        <View
+            android:id="@+id/log_divider"
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/divider" />
+
+        <LinearLayout
+            android:id="@+id/log_bar"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/log_bar_collapsed_height"
+            android:background="?android:attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingLeft="@dimen/space_xl"
+            android:paddingRight="@dimen/space_xl">
+
+            <View
+                android:layout_width="8dp"
+                android:layout_height="8dp"
+                android:background="@drawable/bg_dot_ok" />
+
+            <TextView
+                android:id="@+id/text_log_latest"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/space_md"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFamily="monospace"
+                android:maxLines="1"
+                android:text="@string/home_log_empty"
+                android:textColor="@color/text_secondary"
+                android:textSize="@dimen/text_caption" />
+
+            <TextView
+                android:id="@+id/text_log_toggle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/space_md"
+                android:text="@string/home_log_bar_expand"
+                android:textColor="@color/text_muted"
+                android:textSize="@dimen/text_caption" />
+        </LinearLayout>
+
+        <ScrollView
+            android:id="@+id/log_scroll"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/log_panel_height"
+            android:background="@color/log_bg"
+            android:fillViewport="true"
+            android:paddingLeft="@dimen/space_xl"
+            android:paddingTop="@dimen/space_sm"
+            android:paddingRight="@dimen/space_xl"
+            android:paddingBottom="@dimen/space_md"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/log_view"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:gravity="top"
+                android:lineSpacingExtra="3dp"
+                android:textColor="@color/text_secondary"
+                android:textIsSelectable="true"
+                android:textSize="@dimen/text_caption" />
+        </ScrollView>
+    </LinearLayout>
+
+    <!-- 应用清单分区标题 -->
+    <LinearLayout
+        android:id="@+id/catalog_header"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_below="@id/quick_actions_divider"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingLeft="@dimen/space_xl"
+        android:paddingTop="@dimen/space_md"
+        android:paddingRight="@dimen/space_xl"
+        android:paddingBottom="@dimen/space_xs">
+
+        <View
+            android:layout_width="4dp"
+            android:layout_height="18dp"
+            android:background="@color/accent_cyan" />
+
+        <TextView
+            style="@style/Widget.Uestcit.SectionLabel"
+            android:layout_marginStart="@dimen/space_sm"
+            android:text="@string/home_section_catalog"
+            android:textColor="@color/text_primary" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/space_md"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/home_catalog_refresh_hint"
+            android:textColor="@color/text_muted"
+            android:textSize="@dimen/text_caption" />
+    </LinearLayout>
+
+    <!-- 应用清单宽卡片列表 -->
     <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
         android:id="@+id/swipe_apps"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1">
+        android:layout_height="match_parent"
+        android:layout_above="@id/log_container"
+        android:layout_below="@id/catalog_header">
 
         <FrameLayout
             android:layout_width="match_parent"
@@ -72,46 +531,24 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:clipToPadding="false"
-                android:paddingTop="4dp"
-                android:paddingBottom="4dp" />
+                android:paddingTop="@dimen/space_xs"
+                android:paddingBottom="@dimen/space_md" />
 
             <TextView
                 android:id="@+id/text_empty_apps"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="center"
+                android:layout_margin="@dimen/space_xl"
+                android:background="@drawable/bg_card"
+                android:gravity="center"
+                android:maxLines="2"
+                android:minWidth="360dp"
+                android:padding="@dimen/space_xl"
                 android:text="@string/empty_apps"
-                android:textColor="@color/text_muted"
-                android:textSize="16sp"
+                android:textColor="@color/text_secondary"
+                android:textSize="@dimen/text_body"
                 android:visibility="gone" />
         </FrameLayout>
     </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
-
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="@color/divider" />
-
-    <!-- 日志：最新在上，高度受控不抢列表 -->
-    <ScrollView
-        android:id="@+id/log_scroll"
-        android:layout_width="match_parent"
-        android:layout_height="96dp"
-        android:background="@color/log_bg"
-        android:fillViewport="true"
-        android:paddingLeft="16dp"
-        android:paddingTop="8dp"
-        android:paddingRight="16dp"
-        android:paddingBottom="8dp">
-
-        <TextView
-            android:id="@+id/log_view"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:fontFamily="monospace"
-            android:lineSpacingExtra="2dp"
-            android:textColor="@color/text_secondary"
-            android:textIsSelectable="true"
-            android:textSize="12sp" />
-    </ScrollView>
-</LinearLayout>
+</RelativeLayout>

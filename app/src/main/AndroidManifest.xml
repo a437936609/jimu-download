@@ -33,6 +33,15 @@
     <uses-permission android:name="android.permission.STATUS_BAR_SERVICE" />
     <!-- 设置页「重启车机」：PowerManager.reboot（需 system UID） -->
     <uses-permission android:name="android.permission.REBOOT" />
+    <!-- 远程 MCP 调试（默认关闭、一次性配对码、连接后全屏红框提醒，绝不自启） -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.INJECT_EVENTS" />
+    <uses-permission android:name="android.permission.READ_FRAME_BUFFER" />
+    <uses-permission android:name="android.permission.ACCESS_SURFACE_FLINGER" />
+    <uses-permission android:name="android.permission.MANAGE_USB" />
+    <uses-permission android:name="android.permission.MANAGE_USERS" />
+    <uses-permission android:name="android.permission.READ_LOGS" />
 
     <application
         android:allowBackup="false"
@@ -63,23 +72,31 @@
             android:name=".UnknownSourcesActivity"
             android:exported="false"
             android:screenOrientation="landscape"
-            android:parentActivityName=".SettingsActivity" />
+            android:parentActivityName=".MainActivity" />
 
-        <!-- 设置 → 应用管理：本机已装包列表 -->
+        <!-- 首页 → 应用管理：本机已装包列表 -->
         <activity
             android:name=".AppListActivity"
             android:exported="false"
             android:screenOrientation="landscape"
-            android:parentActivityName=".SettingsActivity"
+            android:parentActivityName=".MainActivity"
             android:windowSoftInputMode="adjustPan" />
 
-        <!-- 设置 → 内存分析：整机可用 + 各应用 PSS/CPU -->
+        <!-- 首页 → 内存分析：整机可用 + 各应用 PSS/CPU -->
         <activity
             android:name=".ProcessMemStatsActivity"
             android:exported="false"
             android:label="@string/mem_stats_title"
             android:screenOrientation="landscape"
-            android:parentActivityName=".SettingsActivity" />
+            android:parentActivityName=".MainActivity" />
+
+        <!-- 首页 → 垃圾清理：交付包已知文件残留白名单扫删 -->
+        <activity
+            android:name=".JunkCleanActivity"
+            android:exported="false"
+            android:label="@string/junk_clean_title"
+            android:screenOrientation="landscape"
+            android:parentActivityName=".MainActivity" />
 
         <!--
           应用详情；exported 承接 APPLICATION_DETAILS_SETTINGS，
@@ -128,7 +145,6 @@
             android:exported="true"
             android:excludeFromRecents="true"
             android:label="@string/grant_permissions_title"
-            android:launchMode="singleTop"
             android:screenOrientation="landscape"
             android:theme="@style/Theme.UestcitDownload">
             <intent-filter>
@@ -185,19 +201,46 @@
             </intent-filter>
         </activity>
 
-        <!-- 设置 → 二维码传 APK：车机热点 + 本机 HTTP 出码，手机扫码上传 -->
+        <!-- 首页 → 二维码传 APK：车机热点 + 本机 HTTP 出码，手机扫码上传 -->
         <activity
             android:name=".QrApkTransferActivity"
             android:exported="false"
             android:screenOrientation="landscape"
-            android:parentActivityName=".SettingsActivity" />
+            android:parentActivityName=".MainActivity" />
 
-        <!-- 设置 → U盘安装：单层目录浏览 + 静默装包（不删 U 盘源） -->
+        <!-- 首页 → U盘安装：单层目录浏览 + 静默装包（不删 U 盘源） -->
         <activity
             android:name=".UsbApkInstallActivity"
             android:exported="false"
             android:screenOrientation="landscape"
-            android:parentActivityName=".SettingsActivity" />
+            android:parentActivityName=".MainActivity" />
+
+        <!-- 首页 → 远程 MCP 调试：默认关闭、一次性配对码、自定义转发、连接后全屏红框 -->
+        <activity
+            android:name=".remote.RemoteMcpActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:parentActivityName=".MainActivity"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- 远程 MCP 前台服务：仅用户手动开启时运行，无 BOOT_COMPLETED 自启 -->
+        <service
+            android:name=".remote.RemoteMcpService"
+            android:exported="false" />
+
+        <!-- 远程 MCP 无障碍 UI 树与中文文本注入辅助（按需启用） -->
+        <service
+            android:name=".remote.ui.RemoteAccessibilityService"
+            android:exported="false"
+            android:label="@string/remote_a11y_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/remote_accessibility_config" />
+        </service>
 
         <!--
           承接系统「安装未知应用」设置页：753 无 Settings.apk 时，其它应用

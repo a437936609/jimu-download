@@ -1,20 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 车机中控：深石墨 + 强调绿，大触控对比 -->
-    <color name="bg">#1C2229</color>
-    <color name="bg_elevated">#242B33</color>
-    <color name="panel">#2A323C</color>
-    <color name="panel_stroke">#3A4552</color>
-    <color name="accent">#2BB673</color>
-    <color name="accent_pressed">#239A61</color>
-    <color name="text_primary">#F2F5F8</color>
-    <color name="text_secondary">#9AA5B1</color>
-    <color name="text_muted">#6B7682</color>
-    <color name="divider">#3A4552</color>
-    <color name="status_ok">#2BB673</color>
-    <color name="status_warn">#E6A23C</color>
-    <color name="status_info">#5B9BD5</color>
-    <color name="log_bg">#151A20</color>
+    <!-- 领克 05 · 820A 现代座舱深邃玻璃系（Obsidian Cockpit Glass） -->
+    <color name="bg">#0E1319</color>
+    <color name="bg_elevated">#151C25</color>
+    <color name="panel">#1B2430</color>
+    <color name="panel_stroke">#2A3646</color>
+
+    <color name="card_surface">#18202B</color>
+    <color name="card_surface_pressed">#212C3B</color>
+    <color name="card_stroke">#2A3748</color>
+    <color name="input_bg">#111821</color>
+    <color name="header_top">#0A0E14</color>
+
+    <color name="accent">#24C583</color>
+    <color name="accent_pressed">#1BA36B</color>
+    <color name="accent_soft">#143328</color>
+    <color name="accent_cyan">#38BDF8</color>
+
+    <color name="danger">#FF3B30</color>
+    <color name="danger_dark">#CC1E1E</color>
+    <color name="danger_soft">#3B1A1E</color>
+    <color name="danger_pressed">#4F2127</color>
+
+    <color name="text_primary">#F3F6FA</color>
+    <color name="text_secondary">#9BA8B8</color>
+    <color name="text_muted">#687688</color>
+    <color name="divider">#253140</color>
+
+    <color name="status_ok">#24C583</color>
+    <color name="status_warn">#F59E0B</color>
+    <color name="status_warn_soft">#332610</color>
+    <color name="status_info">#38BDF8</color>
+    <color name="status_info_soft">#122B3B</color>
+    <color name="pill_muted_bg">#1D2633</color>
+
+    <color name="log_bg">#0B0F15</color>
     <!-- 启动图标自适应背景，对齐积木桌面深色底 -->
     <color name="ic_launcher_bg">#FF0E141C</color>
 </resources>

@@ -13,9 +13,9 @@ android {
         // 对齐 753 车机 API 27/28
         minSdk 27
         targetSdk 28
-        // 1.1.0：应用管理权限/卸载、通知等特殊权限、内存分析
-        versionCode 11
-        versionName "1.1.0"
+        // 1.2.0：首页远程 MCP 调试与动态探测 + 全量车机座舱 UI 重构
+        versionCode 21
+        versionName "1.2.0"
     }
 
     // AOSP test platform 密钥；AGP 只出 v2，assemble 后由 resign-platform.ps1 补干净 v1+v2
@@ -52,6 +52,10 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+
+    testOptions {
+        unitTests.returnDefaultValues = true
+    }
 }
 
 dependencies {
@@ -61,7 +65,12 @@ dependencies {
     implementation "com.google.android.material:material:1.11.0"
     // 仅 encode 二维码（车机无摄像头，不做扫码）
     implementation "com.google.zxing:core:3.5.3"
-    // AdaptAPI：热点能力/客户端；开热点仍走 WifiManager 反射。
-    // 工程内 libs/：本模块可独立开源构建，不依赖兄弟仓 docs/jars 路径。
+    // 远程 MCP 自定义转发 WSS 客户端（本地 Gradle 缓存已存在）
+    implementation "com.squareup.okhttp3:okhttp:4.12.0"
+    // API 28 隐藏 API 安全反射兜底
+    implementation "org.lsposed.hiddenapibypass:hiddenapibypass:4.3"
+    // AdaptAPI：热点能力/客户端与动态车机探测；运行时走车机 classpath，勿 implementation
     compileOnly files("${rootProject.projectDir}/libs/ecarx.adapterapi.jar")
+
+    testImplementation "junit:junit:4.13.2"
 }

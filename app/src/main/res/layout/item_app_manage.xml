@@ -1,28 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 本机应用管理列表行：图标 + 名称/包名 + 状态，整行可点进详情 -->
+<!-- 本机应用管理列表卡片行：图标 + 名称/包名 + 状态徽章，整行可点进详情 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="?android:attr/selectableItemBackground"
+    android:layout_marginLeft="@dimen/space_xl"
+    android:layout_marginTop="5dp"
+    android:layout_marginRight="@dimen/space_xl"
+    android:layout_marginBottom="5dp"
+    android:background="@drawable/bg_card_clickable"
     android:gravity="center_vertical"
-    android:minHeight="72dp"
+    android:minHeight="@dimen/list_row_min_height"
     android:orientation="horizontal"
-    android:paddingLeft="24dp"
-    android:paddingTop="10dp"
-    android:paddingRight="24dp"
-    android:paddingBottom="10dp">
+    android:paddingLeft="@dimen/space_lg"
+    android:paddingTop="@dimen/space_md"
+    android:paddingRight="@dimen/space_lg"
+    android:paddingBottom="@dimen/space_md">
 
     <ImageView
         android:id="@+id/item_app_icon"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
+        android:layout_width="52dp"
+        android:layout_height="52dp"
         android:contentDescription="@null"
         android:scaleType="fitCenter" />
 
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginLeft="14dp"
+        android:layout_marginStart="@dimen/space_lg"
         android:layout_weight="1"
         android:orientation="vertical">
 
@@ -33,24 +37,31 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:textColor="@color/text_primary"
-            android:textSize="17sp"
+            android:textSize="@dimen/text_item_title"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/item_app_pkg"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
             android:ellipsize="end"
+            android:fontFamily="monospace"
             android:maxLines="1"
-            android:paddingTop="2dp"
             android:textColor="@color/text_secondary"
-            android:textSize="12sp" />
+            android:textSize="@dimen/text_caption" />
     </LinearLayout>
 
     <TextView
         android:id="@+id/item_app_badge"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginLeft="8dp"
-        android:textSize="13sp" />
+        android:layout_marginStart="@dimen/space_md"
+        android:background="@drawable/bg_pill_muted"
+        android:paddingLeft="@dimen/space_md"
+        android:paddingTop="6dp"
+        android:paddingRight="@dimen/space_md"
+        android:paddingBottom="6dp"
+        android:textSize="@dimen/text_caption"
+        android:textStyle="bold" />
 </LinearLayout>

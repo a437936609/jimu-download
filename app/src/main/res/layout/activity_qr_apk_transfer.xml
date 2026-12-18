@@ -5,33 +5,44 @@
     android:background="@color/bg"
     android:orientation="vertical">
 
+    <!-- 顶栏：含 56dp 状态栏安全区 -->
     <LinearLayout
+        android:id="@+id/header_bar"
         android:layout_width="match_parent"
-        android:layout_height="64dp"
-        android:background="@color/bg_elevated"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingLeft="16dp"
-        android:paddingRight="16dp">
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_header_cockpit"
+        android:orientation="vertical"
+        android:paddingTop="@dimen/safe_status_bar_top">
 
-        <Button
-            android:id="@+id/btn_back"
-            style="@style/Widget.Uestcit.Button.Ghost"
-            android:layout_width="wrap_content"
-            android:layout_height="48dp"
-            android:minWidth="88dp"
-            android:text="@string/back" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/toolbar_height"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingLeft="@dimen/space_xl"
+            android:paddingRight="@dimen/space_xl">
 
-        <TextView
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginLeft="16dp"
-            android:layout_weight="1"
-            android:fontFamily="sans-serif-condensed"
-            android:text="@string/qr_apk_title"
-            android:textColor="@color/text_primary"
-            android:textSize="22sp"
-            android:textStyle="bold" />
+            <Button
+                android:id="@+id/btn_back"
+                style="@style/Widget.Uestcit.Button.Ghost"
+                android:layout_width="wrap_content"
+                android:layout_height="@dimen/btn_min_height"
+                android:minWidth="108dp"
+                android:text="@string/back" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/space_lg"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:maxLines="1"
+                android:text="@string/qr_apk_title"
+                android:textColor="@color/text_primary"
+                android:textSize="@dimen/text_title"
+                android:textStyle="bold" />
+        </LinearLayout>
     </LinearLayout>
 
     <View
@@ -39,37 +50,47 @@
         android:layout_height="1dp"
         android:background="@color/divider" />
 
+    <!-- 双栏玻璃卡片：左居中圆角二维码，右热点与实时状态 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
+        android:baselineAligned="false"
         android:orientation="horizontal"
-        android:padding="16dp">
+        android:padding="@dimen/space_xl">
 
-        <!-- 左侧：二维码 -->
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_weight="1"
+            android:layout_marginEnd="@dimen/space_md"
+            android:layout_weight="0.9"
+            android:background="@drawable/bg_card"
             android:gravity="center"
-            android:orientation="vertical">
+            android:orientation="vertical"
+            android:padding="@dimen/space_xl">
 
-            <ImageView
-                android:id="@+id/image_qr"
-                android:layout_width="360dp"
-                android:layout_height="360dp"
-                android:background="@color/text_primary"
-                android:contentDescription="@string/qr_apk_title"
-                android:padding="12dp"
-                android:scaleType="fitCenter" />
+            <FrameLayout
+                android:layout_width="380dp"
+                android:layout_height="380dp"
+                android:background="@drawable/bg_qr_frame"
+                android:padding="16dp">
+
+                <ImageView
+                    android:id="@+id/image_qr"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@string/qr_apk_title"
+                    android:scaleType="fitCenter" />
+            </FrameLayout>
         </LinearLayout>
 
-        <!-- 右侧：说明与状态 -->
         <ScrollView
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_marginLeft="16dp"
-            android:layout_weight="1">
+            android:layout_marginStart="@dimen/space_md"
+            android:layout_weight="1.1"
+            android:background="@drawable/bg_card"
+            android:padding="@dimen/space_xl">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -79,41 +100,60 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:lineSpacingExtra="4dp"
+                    android:lineSpacingExtra="6dp"
                     android:text="@string/qr_apk_guide"
                     android:textColor="@color/text_secondary"
-                    android:textSize="15sp" />
+                    android:textSize="@dimen/text_body" />
 
-                <TextView
-                    android:id="@+id/text_ssid"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:lineSpacingExtra="4dp"
-                    android:paddingTop="16dp"
-                    android:textColor="@color/text_primary"
-                    android:textSize="18sp"
-                    android:textStyle="bold" />
+                    android:layout_marginTop="@dimen/space_xl"
+                    android:background="@drawable/bg_log_surface"
+                    android:orientation="vertical"
+                    android:padding="@dimen/space_lg">
 
-                <TextView
-                    android:id="@+id/text_url"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:paddingTop="8dp"
-                    android:textColor="@color/accent"
-                    android:textIsSelectable="true"
-                    android:textSize="14sp" />
+                    <TextView
+                        android:id="@+id/text_ssid"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:lineSpacingExtra="4dp"
+                        android:textColor="@color/text_primary"
+                        android:textSize="@dimen/text_item_title"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/text_url"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_md"
+                        android:fontFamily="monospace"
+                        android:textColor="@color/accent"
+                        android:textIsSelectable="true"
+                        android:textSize="@dimen/text_secondary" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/text_status"
-                    android:layout_width="match_parent"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:paddingTop="16dp"
+                    android:layout_marginTop="@dimen/space_xl"
+                    android:background="@drawable/bg_pill_info"
+                    android:paddingLeft="@dimen/space_lg"
+                    android:paddingTop="@dimen/space_sm"
+                    android:paddingRight="@dimen/space_lg"
+                    android:paddingBottom="@dimen/space_sm"
                     android:text="@string/qr_apk_status_idle"
                     android:textColor="@color/status_info"
-                    android:textSize="16sp" />
+                    android:textSize="@dimen/text_body" />
             </LinearLayout>
         </ScrollView>
     </LinearLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/divider" />
 
     <TextView
         android:id="@+id/text_log"
@@ -121,8 +161,13 @@
         android:layout_height="wrap_content"
         android:background="@color/log_bg"
         android:ellipsize="end"
+        android:fontFamily="monospace"
         android:maxLines="3"
-        android:padding="12dp"
-        android:textColor="@color/text_muted"
-        android:textSize="12sp" />
+        android:minHeight="56dp"
+        android:paddingLeft="@dimen/space_xl"
+        android:paddingTop="@dimen/space_md"
+        android:paddingRight="@dimen/space_xl"
+        android:paddingBottom="@dimen/space_md"
+        android:textColor="@color/text_secondary"
+        android:textSize="@dimen/text_caption" />
 </LinearLayout>

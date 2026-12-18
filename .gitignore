@@ -18,3 +18,9 @@ signing/**/*.x509.pem
 # PackageInstaller 转发壳临时反编译产物
 _pi_fwd/
 _pi_fwd_r/
+
+# 远程 MCP 服务端 / 客户端运行依赖与本地密钥（勿入库）
+remote-mcp/**/node_modules/
+remote-mcp/**/.env
+remote-mcp/**/__pycache__/
+remote-mcp/**/*.pyc

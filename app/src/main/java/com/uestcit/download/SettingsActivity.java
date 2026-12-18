@@ -1,27 +1,34 @@
 package com.uestcit.download;
 
 import android.content.ActivityNotFoundException;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageInfo;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.text.TextUtils;
 import android.widget.Button;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
+
+import com.uestcit.download.remote.RemoteMcpActivity;
+import com.uestcit.download.remote.RemoteMcpStatus;
 
 import java.io.File;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * 设置：本包自更新、应用管理、内存分析、未知来源、二维码传 APK、U盘安装、厂内 XCDiagnostic，以及重启车机。
+ * 设置：本包自更新、使用声明、远程 MCP 调试、厂内 XCDiagnostic 与重启车机。
  */
 public class SettingsActivity extends AppCompatActivity {
 
@@ -39,15 +46,24 @@ public class SettingsActivity extends AppCompatActivity {
     private TextView textLocalVersion;
     private TextView textUpdateStatus;
     private TextView textSettingsLog;
+    private TextView textSettingsMcpState;
     private Button btnDownloadUpdate;
 
     private UpdateChecker.UpdateInfo lastUpdateInfo;
     private volatile boolean busy;
 
+    private final BroadcastReceiver remoteMcpStateReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            refreshRemoteMcpBadge();
+        }
+    };
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_settings);
+        UiChrome.applyCockpitChrome(this, R.id.header_bar);
 
         installer = new DownloadInstaller(this);
         updateChecker = new UpdateChecker(this);
@@ -55,21 +71,14 @@ public class SettingsActivity extends AppCompatActivity {
         textLocalVersion = findViewById(R.id.text_local_version);
         textUpdateStatus = findViewById(R.id.text_update_status);
         textSettingsLog = findViewById(R.id.text_settings_log);
+        textSettingsMcpState = findViewById(R.id.text_settings_mcp_state);
         btnDownloadUpdate = findViewById(R.id.btn_download_update);
 
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
         findViewById(R.id.btn_check_update).setOnClickListener(v -> checkUpdate());
         btnDownloadUpdate.setOnClickListener(v -> downloadAndInstallUpdate());
-        findViewById(R.id.row_app_manage).setOnClickListener(v ->
-                startActivity(new Intent(this, AppListActivity.class)));
-        findViewById(R.id.row_mem_stats).setOnClickListener(v ->
-                startActivity(new Intent(this, ProcessMemStatsActivity.class)));
-        findViewById(R.id.row_unknown_sources).setOnClickListener(v ->
-                startActivity(new Intent(this, UnknownSourcesActivity.class)));
-        findViewById(R.id.row_qr_apk_transfer).setOnClickListener(v ->
-                startActivity(new Intent(this, QrApkTransferActivity.class)));
-        findViewById(R.id.row_usb_apk_install).setOnClickListener(v ->
-                startActivity(new Intent(this, UsbApkInstallActivity.class)));
+        findViewById(R.id.row_remote_mcp).setOnClickListener(v ->
+                startActivity(new Intent(this, RemoteMcpActivity.class)));
         findViewById(R.id.row_open_diagnostic).setOnClickListener(v -> openDiagnostic());
         findViewById(R.id.row_reboot_ihu).setOnClickListener(v -> confirmRebootIhu());
 
@@ -79,6 +88,52 @@ public class SettingsActivity extends AppCompatActivity {
                     pi.versionName, pi.versionCode));
         } catch (Exception e) {
             textLocalVersion.setText("本机版本读取失败");
+        }
+
+        refreshRemoteMcpBadge();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        registerReceiver(remoteMcpStateReceiver,
+                new IntentFilter(RemoteMcpStatus.ACTION_STATE_CHANGED));
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshRemoteMcpBadge();
+    }
+
+    @Override
+    protected void onStop() {
+        try {
+            unregisterReceiver(remoteMcpStateReceiver);
+        } catch (Exception ignored) {
+            // 未注册时忽略
+        }
+        super.onStop();
+    }
+
+    private void refreshRemoteMcpBadge() {
+        if (textSettingsMcpState == null) {
+            return;
+        }
+        int state = RemoteMcpStatus.getState();
+        String hint = RemoteMcpStatus.getShortHint();
+        if (state == RemoteMcpStatus.STATE_PAIRED) {
+            textSettingsMcpState.setBackgroundResource(R.drawable.bg_pill_danger);
+            textSettingsMcpState.setTextColor(ContextCompat.getColor(this, R.color.danger));
+            textSettingsMcpState.setText(!TextUtils.isEmpty(hint) ? hint : "已连接");
+        } else if (state == RemoteMcpStatus.STATE_WAITING_PAIR) {
+            textSettingsMcpState.setBackgroundResource(R.drawable.bg_pill_warn);
+            textSettingsMcpState.setTextColor(ContextCompat.getColor(this, R.color.status_warn));
+            textSettingsMcpState.setText(!TextUtils.isEmpty(hint) ? hint : "待配对");
+        } else {
+            textSettingsMcpState.setBackgroundResource(R.drawable.bg_pill_muted);
+            textSettingsMcpState.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
+            textSettingsMcpState.setText(!TextUtils.isEmpty(hint) ? hint : "已关闭");
         }
     }
 

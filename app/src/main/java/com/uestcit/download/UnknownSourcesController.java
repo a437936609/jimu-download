@@ -95,6 +95,17 @@ public final class UnknownSourcesController {
         return setAllowed(context.getPackageName(), true);
     }
 
+    public boolean isAllowed(String packageName) {
+        String pkg = resolvePkg(packageName);
+        try {
+            return isPerPackageEligible(pkg)
+                    && checkMode(pkg, packageUid(pkg)) == AppOpsManager.MODE_ALLOWED
+                    && (!pkg.equals(context.getPackageName()) || canSelfInstallPackages());
+        } catch (PackageManager.NameNotFoundException e) {
+            return false;
+        }
+    }
+
     /**
      * 写入授权状态。
      *
@@ -120,11 +131,18 @@ public final class UnknownSourcesController {
         }
         boolean self = packageName.equals(context.getPackageName());
         boolean declares = declaresRequestInstallPermission(packageName);
+        boolean eligible = isPerPackageEligible(packageName);
         int mode = allowed ? AppOpsManager.MODE_ALLOWED : AppOpsManager.MODE_ERRORED;
         sb.append("uid=").append(uid)
                 .append(" declaresREQUEST_INSTALL=").append(declares)
+                .append(" perPackageEligible=").append(eligible)
                 .append(" before=").append(modeToLabel(checkMode(packageName, uid)))
                 .append('\n');
+        if (allowed && !eligible) {
+            sb.append("→ FAIL targetSdk<26 或未声明 REQUEST_INSTALL_PACKAGES，")
+                    .append("不能按应用授权\n");
+            return sb.toString();
+        }
         // 对任意已装包写 AppOps（与 Settings 按包授权一致）
         sb.append("AppOps: ").append(setAppOpsMode(packageName, uid, mode)).append('\n');
         // 全局 Secure 仅随本包开关；勿在授权/撤销他包时改全局，否则会误伤其它应用
@@ -145,7 +163,7 @@ public final class UnknownSourcesController {
                     .append("AppOps 已写但对方 canRequest 可能仍为 false\n");
         }
         if (self && allowed && !canSelfInstallPackages()) {
-            sb.append("→ 已写 AppOps 但仍 canRequest=false：固件可能另有门闸\n");
+            sb.append("→ FAIL 已写 AppOps 但 canRequestPackageInstalls=false\n");
         } else if (allowed && after == AppOpsManager.MODE_ALLOWED) {
             sb.append("→ OK 已授权 ").append(packageName)
                     .append("（不依赖 Settings.apk）\n");
@@ -175,7 +193,9 @@ public final class UnknownSourcesController {
                     .append('\n');
             sb.append("declaresREQUEST_INSTALL=")
                     .append(declaresRequestInstallPermission(pkg)).append('\n');
+            sb.append("perPackageEligible=").append(isPerPackageEligible(pkg)).append('\n');
             sb.append("AppOps=").append(modeToLabel(checkMode(pkg, uid))).append('\n');
+            sb.append("effectiveAllowed=").append(isAllowed(pkg)).append('\n');
             if (pkg.equals(context.getPackageName())) {
                 sb.append("canRequestPackageInstalls=")
                         .append(canSelfInstallPackages()).append('\n');
@@ -203,7 +223,8 @@ public final class UnknownSourcesController {
             if (pi == null || pi.packageName == null) {
                 continue;
             }
-            if (!declaresRequestInstall(pi)) {
+            if (!declaresRequestInstall(pi) || pi.applicationInfo == null
+                    || pi.applicationInfo.targetSdkVersion < 26) {
                 continue;
             }
             int uid;
@@ -223,13 +244,8 @@ public final class UnknownSourcesController {
             }
             String label = labelCs != null ? labelCs.toString() : pi.packageName;
             int mode = checkMode(pi.packageName, uid);
-            boolean can = false;
-            if (pi.packageName.equals(context.getPackageName())) {
-                can = canSelfInstallPackages();
-            } else {
-                can = mode == AppOpsManager.MODE_ALLOWED;
-            }
-            out.add(new Entry(pi.packageName, label, uid, mode, can));
+            out.add(new Entry(pi.packageName, label, uid, mode,
+                    isAllowed(pi.packageName)));
         }
         Collections.sort(out, new Comparator<Entry>() {
             @Override
@@ -322,6 +338,20 @@ public final class UnknownSourcesController {
             PackageInfo pi = context.getPackageManager().getPackageInfo(
                     packageName, PackageManager.GET_PERMISSIONS);
             return declaresRequestInstall(pi);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private boolean isPerPackageEligible(String packageName) {
+        if (Build.VERSION.SDK_INT < 26) {
+            return false;
+        }
+        try {
+            PackageInfo pi = context.getPackageManager().getPackageInfo(
+                    packageName, PackageManager.GET_PERMISSIONS);
+            return declaresRequestInstall(pi) && pi.applicationInfo != null
+                    && pi.applicationInfo.targetSdkVersion >= 26;
         } catch (Exception e) {
             return false;
         }

@@ -5,40 +5,52 @@
     android:background="@color/bg"
     android:orientation="vertical">
 
+    <!-- 顶栏：含 56dp 状态栏安全区 -->
     <LinearLayout
+        android:id="@+id/header_bar"
         android:layout_width="match_parent"
-        android:layout_height="64dp"
-        android:background="@color/bg_elevated"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingLeft="16dp"
-        android:paddingRight="16dp">
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_header_cockpit"
+        android:orientation="vertical"
+        android:paddingTop="@dimen/safe_status_bar_top">
 
-        <Button
-            android:id="@+id/btn_back"
-            style="@style/Widget.Uestcit.Button.Ghost"
-            android:layout_width="wrap_content"
-            android:layout_height="48dp"
-            android:minWidth="88dp"
-            android:text="@string/back" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/toolbar_height"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingLeft="@dimen/space_xl"
+            android:paddingRight="@dimen/space_xl">
 
-        <TextView
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginLeft="16dp"
-            android:layout_weight="1"
-            android:fontFamily="sans-serif-condensed"
-            android:text="@string/app_manage_title"
-            android:textColor="@color/text_primary"
-            android:textSize="22sp"
-            android:textStyle="bold" />
+            <Button
+                android:id="@+id/btn_back"
+                style="@style/Widget.Uestcit.Button.Ghost"
+                android:layout_width="wrap_content"
+                android:layout_height="@dimen/btn_min_height"
+                android:minWidth="108dp"
+                android:text="@string/back" />
 
-        <Button
-            android:id="@+id/btn_refresh_apps"
-            style="@style/Widget.Uestcit.Button.Ghost"
-            android:layout_width="wrap_content"
-            android:layout_height="48dp"
-            android:text="@string/refresh" />
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/space_lg"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:maxLines="1"
+                android:text="@string/app_manage_title"
+                android:textColor="@color/text_primary"
+                android:textSize="@dimen/text_title"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btn_refresh_apps"
+                style="@style/Widget.Uestcit.Button.Ghost"
+                android:layout_width="wrap_content"
+                android:layout_height="@dimen/btn_min_height"
+                android:minWidth="112dp"
+                android:text="@string/refresh" />
+        </LinearLayout>
     </LinearLayout>
 
     <View
@@ -46,78 +58,91 @@
         android:layout_height="1dp"
         android:background="@color/divider" />
 
-    <!-- 搜索：按应用名或包名过滤 -->
-    <EditText
-        android:id="@+id/edit_app_search"
-        android:layout_width="match_parent"
-        android:layout_height="48dp"
-        android:layout_marginLeft="24dp"
-        android:layout_marginTop="10dp"
-        android:layout_marginRight="24dp"
-        android:background="@color/panel"
-        android:hint="@string/app_manage_search_hint"
-        android:imeOptions="actionSearch"
-        android:inputType="text"
-        android:paddingLeft="14dp"
-        android:paddingRight="14dp"
-        android:singleLine="true"
-        android:textColor="@color/text_primary"
-        android:textColorHint="@color/text_muted"
-        android:textSize="15sp" />
-
+    <!-- 宽屏搜索与筛选条：单行整合，释放更大列表视野 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:background="@color/bg_elevated"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingLeft="24dp"
-        android:paddingTop="10dp"
-        android:paddingRight="24dp"
-        android:paddingBottom="6dp">
+        android:paddingLeft="@dimen/space_xl"
+        android:paddingTop="@dimen/space_md"
+        android:paddingRight="@dimen/space_xl"
+        android:paddingBottom="@dimen/space_md">
+
+        <EditText
+            android:id="@+id/edit_app_search"
+            android:layout_width="0dp"
+            android:layout_height="@dimen/btn_min_height"
+            android:layout_marginEnd="@dimen/space_lg"
+            android:layout_weight="1"
+            android:background="@drawable/bg_input"
+            android:hint="@string/app_manage_search_hint"
+            android:imeOptions="actionSearch"
+            android:inputType="text"
+            android:paddingLeft="@dimen/space_lg"
+            android:paddingRight="@dimen/space_lg"
+            android:singleLine="true"
+            android:textColor="@color/text_primary"
+            android:textColorHint="@color/text_muted"
+            android:textSize="@dimen/text_body" />
 
         <Button
             android:id="@+id/btn_filter_all"
             style="@style/Widget.Uestcit.Button.Accent"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
-            android:minWidth="72dp"
+            android:layout_height="52dp"
+            android:minWidth="96dp"
             android:text="@string/app_filter_all"
-            android:textSize="14sp" />
+            android:textSize="@dimen/text_secondary" />
 
         <Button
             android:id="@+id/btn_filter_third"
             style="@style/Widget.Uestcit.Button.Ghost"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
-            android:layout_marginLeft="8dp"
-            android:minWidth="72dp"
+            android:layout_height="52dp"
+            android:layout_marginStart="@dimen/space_sm"
+            android:minWidth="104dp"
             android:text="@string/app_filter_third"
-            android:textSize="14sp" />
+            android:textSize="@dimen/text_secondary" />
 
         <Button
             android:id="@+id/btn_filter_disabled"
             style="@style/Widget.Uestcit.Button.Ghost"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
-            android:layout_marginLeft="8dp"
-            android:minWidth="72dp"
+            android:layout_height="52dp"
+            android:layout_marginStart="@dimen/space_sm"
+            android:minWidth="104dp"
             android:text="@string/app_filter_disabled"
-            android:textSize="14sp" />
+            android:textSize="@dimen/text_secondary" />
 
         <TextView
             android:id="@+id/text_app_list_status"
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginLeft="16dp"
-            android:layout_weight="1"
-            android:gravity="end"
+            android:layout_marginStart="@dimen/space_lg"
+            android:background="@drawable/bg_pill_muted"
+            android:gravity="center"
+            android:minWidth="104dp"
+            android:paddingLeft="@dimen/space_md"
+            android:paddingTop="8dp"
+            android:paddingRight="@dimen/space_md"
+            android:paddingBottom="8dp"
             android:textColor="@color/text_secondary"
-            android:textSize="13sp" />
+            android:textSize="@dimen/text_caption" />
     </LinearLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/divider" />
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/list_apps"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1" />
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:paddingTop="@dimen/space_md"
+        android:paddingBottom="@dimen/space_lg" />
 </LinearLayout>

@@ -1,13 +1,14 @@
 package com.uestcit.download;
 
 import android.content.Intent;
-import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
@@ -17,17 +18,19 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.uestcit.download.perm.AppPermissionController;
+import com.uestcit.download.perm.RequesterPackage;
 import com.uestcit.download.perm.RuntimePermissionGroup;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
  * 接替系统运行时权限申请弹窗（{@code android.content.pm.action.REQUEST_PERMISSIONS}）。
  * <p>
  * 对齐 PackageInstaller {@code GrantPermissionsActivity}：读请求权限数组，
- * 用户允许/拒绝后通过 {@code EXTRA_REQUEST_PERMISSIONS_RESULTS} 回传，
- * 并特权 {@code grantRuntimePermission}。车机无可靠 PermissionController 时由本页承接。
+ * 用户决定后通过 {@code EXTRA_REQUEST_PERMISSIONS_RESULTS} 回传。
+ * 三选项：同意 / 本次拒绝 / 拒绝并不再提醒。
  */
 public final class GrantPermissionsActivity extends AppCompatActivity {
 
@@ -44,88 +47,96 @@ public final class GrantPermissionsActivity extends AppCompatActivity {
     private AppPermissionController controller;
     private String packageName;
     private String[] requestedNames = new String[0];
+    /** 与请求数组对齐的拆分结果。 */
+    @Nullable
+    private AppPermissionController.RequestReview review;
     private final List<RuntimePermissionGroup> rows = new ArrayList<>();
+    private TextView textHint;
     private TextView textPkg;
+    private ImageView imgIcon;
     private NameAdapter adapter;
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_grant_permissions);
-
         controller = new AppPermissionController(this);
+        // 先分类：无可授予项则不 setContentView，减少空白闪屏
+        if (!prepareFromIntent(getIntent())) {
+            return;
+        }
+        setContentView(R.layout.activity_grant_permissions);
+        bindViews();
+        bindUi();
+    }
+
+    /** 绑定控件与三选项按钮。 */
+    private void bindViews() {
+        textHint = findViewById(R.id.text_grant_hint);
         textPkg = findViewById(R.id.text_grant_pkg);
+        imgIcon = findViewById(R.id.img_grant_icon);
         RecyclerView list = findViewById(R.id.list_grant_permissions);
         list.setLayoutManager(new LinearLayoutManager(this));
         adapter = new NameAdapter();
         list.setAdapter(adapter);
-
-        findViewById(R.id.btn_grant_allow).setOnClickListener(v -> finishWithGrant(true));
-        findViewById(R.id.btn_grant_deny).setOnClickListener(v -> finishWithGrant(false));
-
-        bindFromIntent(getIntent());
-    }
-
-    @Override
-    protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-        setIntent(intent);
-        bindFromIntent(intent);
+        findViewById(R.id.btn_grant_allow).setOnClickListener(v ->
+                finishWithDecision(AppPermissionController.DECISION_ALLOW));
+        findViewById(R.id.btn_grant_deny_once).setOnClickListener(v ->
+                finishWithDecision(AppPermissionController.DECISION_DENY_ONCE));
+        findViewById(R.id.btn_grant_deny_forever).setOnClickListener(v ->
+                finishWithDecision(AppPermissionController.DECISION_DENY_FOREVER));
     }
 
     @Override
     public void onBackPressed() {
-        // 返回键视为拒绝，避免调用方挂起
-        finishWithGrant(false);
+        // 返回键视为本次拒绝（仍可再次申请）
+        finishWithDecision(AppPermissionController.DECISION_DENY_ONCE);
     }
 
-    private void bindFromIntent(@Nullable Intent intent) {
-        packageName = resolvePackage(intent);
+    /**
+     * 解析并 {@link AppPermissionController#reviewRequest}；若无需弹窗则直接回结果。
+     *
+     * @return true=需要继续展示 UI
+     */
+    private boolean prepareFromIntent(@Nullable Intent intent) {
+        packageName = getCallingPackage();
         requestedNames = resolveRequested(intent);
+        if (intent == null || !ACTION_REQUEST_PERMISSIONS.equals(intent.getAction())
+                || TextUtils.isEmpty(packageName) || requestedNames.length == 0) {
+            finishWithDecision(AppPermissionController.DECISION_DENY_ONCE);
+            return false;
+        }
+        review = controller.reviewRequest(packageName, requestedNames);
+        if (!review.needsUi()) {
+            finishWithResults(review.autoResults);
+            return false;
+        }
+        return true;
+    }
+
+    private void bindUi() {
+        if (review == null) {
+            return;
+        }
         CharSequence label = packageName;
         if (!TextUtils.isEmpty(packageName)) {
-            try {
-                PackageManager pm = getPackageManager();
-                ApplicationInfo ai = pm.getApplicationInfo(packageName, 0);
-                label = pm.getApplicationLabel(ai) + "\n" + packageName;
-            } catch (PackageManager.NameNotFoundException ignored) {
-                // 仅显示包名
+            label = RequesterPackage.label(this, packageName);
+            Drawable icon = RequesterPackage.icon(this, packageName);
+            if (icon != null) {
+                imgIcon.setVisibility(View.VISIBLE);
+                imgIcon.setImageDrawable(icon);
+            } else {
+                imgIcon.setVisibility(View.GONE);
             }
+            textHint.setText(getString(R.string.grant_permissions_hint, label));
+            textPkg.setText(label + "\n" + packageName);
+        } else {
+            imgIcon.setVisibility(View.GONE);
+            textHint.setText(R.string.grant_permissions_hint_fallback);
+            textPkg.setText("");
         }
-        textPkg.setText(label);
-
         rows.clear();
-        if (!TextUtils.isEmpty(packageName) && requestedNames.length > 0) {
-            rows.addAll(controller.listRequested(packageName, requestedNames));
-        }
+        rows.addAll(review.promptRows);
         adapter.notifyDataSetChanged();
-
-        if (TextUtils.isEmpty(packageName) || requestedNames.length == 0) {
-            // 无有效请求则直接拒绝结束，避免空白卡死
-            finishWithGrant(false);
-        }
-    }
-
-    @Nullable
-    private String resolvePackage(@Nullable Intent intent) {
-        // 优先 Intent extra：PackageInstaller 转发时 callingPackage 会变成 installer
-        if (intent != null) {
-            String extra = intent.getStringExtra(Intent.EXTRA_PACKAGE_NAME);
-            if (!TextUtils.isEmpty(extra)) {
-                return extra;
-            }
-            extra = intent.getStringExtra("android.intent.extra.PACKAGE_NAME");
-            if (!TextUtils.isEmpty(extra)) {
-                return extra;
-            }
-        }
-        String caller = getCallingPackage();
-        if (!TextUtils.isEmpty(caller)
-                && !"com.android.packageinstaller".equals(caller)
-                && !getPackageName().equals(caller)) {
-            return caller;
-        }
-        return caller;
     }
 
     @NonNull
@@ -137,7 +148,6 @@ public final class GrantPermissionsActivity extends AppCompatActivity {
         if (names != null && names.length > 0) {
             return names;
         }
-        // 个别路径用 ArrayList
         ArrayList<String> list = intent.getStringArrayListExtra(EXTRA_REQUEST_PERMISSIONS_NAMES);
         if (list != null && !list.isEmpty()) {
             return list.toArray(new String[0]);
@@ -146,24 +156,40 @@ public final class GrantPermissionsActivity extends AppCompatActivity {
     }
 
     /**
-     * 授权或拒绝全部请求项，写回 result Intent。
-     *
-     * @param allow true=全部允许并 grant；false=全部拒绝
+     * 对弹窗内可授予项按三选项落盘；未声明与已允许项保持 autoResults。
      */
-    private void finishWithGrant(boolean allow) {
-        int[] results = new int[requestedNames.length];
-        for (int i = 0; i < requestedNames.length; i++) {
+    private void finishWithDecision(int decision) {
+        if (review == null) {
+            int[] results = new int[requestedNames.length];
+            Arrays.fill(results, PackageManager.PERMISSION_DENIED);
+            finishWithResults(results);
+            return;
+        }
+        int[] results = review.autoResults.clone();
+        for (int p = 0; p < review.promptIndex.size(); p++) {
+            int i = review.promptIndex.get(p);
+            if (i < 0 || i >= requestedNames.length) {
+                continue;
+            }
             String perm = requestedNames[i];
-            if (allow && !TextUtils.isEmpty(packageName) && !TextUtils.isEmpty(perm)) {
-                boolean granted = controller.grantPermission(packageName, perm);
+            if (TextUtils.isEmpty(packageName) || TextUtils.isEmpty(perm)) {
+                results[i] = PackageManager.PERMISSION_DENIED;
+                continue;
+            }
+            if (decision == AppPermissionController.DECISION_ALLOW) {
+                boolean granted = controller.applyDecision(packageName, perm, decision);
                 results[i] = granted
                         ? PackageManager.PERMISSION_GRANTED
                         : PackageManager.PERMISSION_DENIED;
             } else {
+                controller.applyDecision(packageName, perm, decision);
                 results[i] = PackageManager.PERMISSION_DENIED;
             }
         }
+        finishWithResults(results);
+    }
 
+    private void finishWithResults(@NonNull int[] results) {
         Intent data = new Intent();
         data.putExtra(EXTRA_REQUEST_PERMISSIONS_NAMES, requestedNames);
         data.putExtra(EXTRA_REQUEST_PERMISSIONS_RESULTS, results);
@@ -177,7 +203,6 @@ public final class GrantPermissionsActivity extends AppCompatActivity {
         public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
             View v = LayoutInflater.from(parent.getContext())
                     .inflate(R.layout.item_app_permission, parent, false);
-            // 申请弹窗只展示，不提供行内 Switch
             View sw = v.findViewById(R.id.item_perm_switch);
             if (sw != null) {
                 sw.setVisibility(View.GONE);

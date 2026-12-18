@@ -3,6 +3,7 @@ package com.uestcit.download;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -23,8 +24,10 @@ import com.uestcit.download.proc.ProcessMemStatsCollector.SystemMem;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -32,16 +35,21 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * 设置 → 内存分析：整机可用/已用 + 各运行中应用 PSS 与 CPU%。
  * <p>
- * 前台时约每 {@link #AUTO_REFRESH_MS} 自动刷新；可按内存或 CPU 排序。
+ * 前台时采集结束后再延时约 {@link #CPU_REFRESH_MS} 刷新 CPU/整机内存；
+ * 昂贵的 PSS（{@code getProcessMemoryInfo}）仅首次、手动刷新、或距上次 ≥ {@link #PSS_REFRESH_MS}。
  */
 public final class ProcessMemStatsActivity extends AppCompatActivity {
 
-    /** 自动刷新间隔（含采集休眠，体感约 2s+）。 */
-    private static final long AUTO_REFRESH_MS = 2500L;
+    /** CPU / 整机内存自动刷新间隔（从上一轮采集结束起算）。 */
+    private static final long CPU_REFRESH_MS = 2000L;
+    /** PSS 全量重采最短间隔，避免 AMS 扫 smaps 打满 CPU。 */
+    private static final long PSS_REFRESH_MS = 15000L;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final AtomicBoolean collecting = new AtomicBoolean(false);
+    /** 包 key → 上次成功采到的 totalPssKb，供 CPU-only 帧复用。 */
+    private final Map<String, Long> pssCacheByKey = new HashMap<>();
 
     private ProcessMemStatsCollector collector;
     private TextView textSummary;
@@ -53,12 +61,20 @@ public final class ProcessMemStatsActivity extends AppCompatActivity {
     /** true=按 PSS，false=按 CPU。 */
     private boolean sortByMem = true;
     private Snapshot lastSnapshot;
+    /** 上次实际调用 getProcessMemoryInfo 的 elapsedRealtime。 */
+    private long lastPssAtElapsed;
+    /** onResume～onPause 期间才继续排程。 */
+    private boolean foreground;
+    /** 下一帧是否强制采 PSS（手动刷新）。 */
+    private boolean forcePssOnce;
 
+    /** 采集结束后排程的下一轮自动刷新（不在触发时叠跑）。 */
     private final Runnable autoRefresh = new Runnable() {
         @Override
         public void run() {
-            refreshAsync();
-            main.postDelayed(this, AUTO_REFRESH_MS);
+            if (foreground) {
+                refreshAsync(false);
+            }
         }
     };
 
@@ -77,7 +93,8 @@ public final class ProcessMemStatsActivity extends AppCompatActivity {
         list.setAdapter(adapter);
 
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
-        findViewById(R.id.btn_refresh).setOnClickListener(v -> refreshAsync());
+        // 手动刷新：强制含 PSS 的完整采集
+        findViewById(R.id.btn_refresh).setOnClickListener(v -> refreshAsync(true));
         btnSortMem.setOnClickListener(v -> {
             sortByMem = true;
             updateSortButtons();
@@ -95,35 +112,54 @@ public final class ProcessMemStatsActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        refreshAsync();
+        foreground = true;
         main.removeCallbacks(autoRefresh);
-        main.postDelayed(autoRefresh, AUTO_REFRESH_MS);
+        // 首次进入：立刻采一轮（含 PSS）
+        refreshAsync(true);
     }
 
     @Override
     protected void onPause() {
+        foreground = false;
         main.removeCallbacks(autoRefresh);
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
+        foreground = false;
         main.removeCallbacks(autoRefresh);
         io.shutdownNow();
         super.onDestroy();
     }
 
-    /** 后台采集；并发刷新合并为一次。 */
-    private void refreshAsync() {
+    /**
+     * 后台采集；并发刷新合并为一次。
+     *
+     * @param forcePss true=本帧强制 getProcessMemoryInfo（手动 / 首次）
+     */
+    private void refreshAsync(boolean forcePss) {
+        if (forcePss) {
+            forcePssOnce = true;
+        }
         if (!collecting.compareAndSet(false, true)) {
+            // 正在采；若点了手动刷新，当前帧结束后 forcePssOnce 仍会保留给下一轮
             return;
         }
+        final boolean wantPss = forcePssOnce
+                || lastPssAtElapsed == 0L
+                || (SystemClock.elapsedRealtime() - lastPssAtElapsed) >= PSS_REFRESH_MS;
+        forcePssOnce = false;
+        // 快照缓存给后台线程，避免与主线程改 map 竞态
+        final Map<String, Long> pssCacheCopy = wantPss
+                ? null
+                : new HashMap<>(pssCacheByKey);
         io.execute(new Runnable() {
             @Override
             public void run() {
                 Snapshot snap = null;
                 try {
-                    snap = collector.collect();
+                    snap = collector.collect(wantPss, pssCacheCopy);
                 } catch (Throwable t) {
                     final String err = t.getMessage() != null
                             ? t.getMessage() : t.getClass().getSimpleName();
@@ -137,17 +173,44 @@ public final class ProcessMemStatsActivity extends AppCompatActivity {
                     collecting.set(false);
                 }
                 if (snap == null) {
+                    scheduleNextIfForeground();
                     return;
                 }
                 final Snapshot ready = snap;
                 main.post(new Runnable() {
                     @Override
                     public void run() {
+                        if (ready.pssFresh) {
+                            lastPssAtElapsed = SystemClock.elapsedRealtime();
+                            pssCacheByKey.clear();
+                            for (AppMemEntry e : ready.entries) {
+                                pssCacheByKey.put(e.key, e.totalPssKb);
+                            }
+                        }
                         lastSnapshot = ready;
                         bindSystem(ready.system, ready.systemUid, ready.note, ready.entries.size());
                         applySortAndBind();
+                        scheduleNextIfForeground();
+                        // 采集期间点了手动刷新：立刻再跑一轮含 PSS
+                        if (forcePssOnce && foreground) {
+                            refreshAsync(true);
+                        }
                     }
                 });
+            }
+        });
+    }
+
+    /** 上一轮结束后再延时排下一轮，避免与昂贵采集叠跑。 */
+    private void scheduleNextIfForeground() {
+        main.post(new Runnable() {
+            @Override
+            public void run() {
+                if (!foreground) {
+                    return;
+                }
+                main.removeCallbacks(autoRefresh);
+                main.postDelayed(autoRefresh, CPU_REFRESH_MS);
             }
         });
     }

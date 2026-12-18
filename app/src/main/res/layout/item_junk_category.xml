@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 垃圾清理列表卡片行：勾选 + 类名/副文案 + 体积徽章 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_card_clickable"
+    android:gravity="center_vertical"
+    android:minHeight="@dimen/list_row_min_height"
+    android:orientation="horizontal"
+    android:paddingLeft="@dimen/space_lg"
+    android:paddingTop="@dimen/space_md"
+    android:paddingRight="@dimen/space_xl"
+    android:paddingBottom="@dimen/space_md">
+
+    <CheckBox
+        android:id="@+id/check_junk"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:buttonTint="@color/accent" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/space_md"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/text_junk_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="@color/text_primary"
+            android:textSize="@dimen/text_item_title"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/text_junk_hint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:textColor="@color/text_secondary"
+            android:textSize="@dimen/text_caption" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/text_junk_size"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/space_lg"
+        android:background="@drawable/bg_pill_ok"
+        android:gravity="center"
+        android:minWidth="104dp"
+        android:paddingLeft="@dimen/space_md"
+        android:paddingTop="6dp"
+        android:paddingRight="@dimen/space_md"
+        android:paddingBottom="6dp"
+        android:textColor="@color/accent"
+        android:textSize="@dimen/text_body"
+        android:textStyle="bold" />
+</LinearLayout>
