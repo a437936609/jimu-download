@@ -173,6 +173,19 @@ public class RelayConfigHelperTest {
         RelayHealthChecker.CheckResult limited = RelayHealthChecker.buildFinalResult(50, 5, 100, 429);
         assertTrue(limited.reachable);
         assertTrue(limited.summary.contains("429"));
+
+        RelayHealthChecker.CheckResult dual = RelayHealthChecker.buildFinalResult(22, 1, 100, 400, true);
+        assertTrue(dual.supportsHttpTransport);
+        assertTrue(dual.summary.contains("HTTPS/WSS"));
+
+        // WSS 握手失败回落纯 HTTPS 长轮询判断
+        assertTrue(RelayWsClient.shouldFallbackToHttpPolling(404));
+        assertTrue(RelayWsClient.shouldFallbackToHttpPolling(400));
+        assertTrue(RelayWsClient.shouldFallbackToHttpPolling(426));
+        assertTrue(RelayWsClient.shouldFallbackToHttpPolling(502));
+        assertFalse(RelayWsClient.shouldFallbackToHttpPolling(401));
+        assertFalse(RelayWsClient.shouldFallbackToHttpPolling(503));
+        assertFalse(RelayWsClient.shouldFallbackToHttpPolling(-1));
     }
 
     @Test

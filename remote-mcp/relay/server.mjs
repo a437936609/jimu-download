@@ -22,6 +22,10 @@ const DEFAULT_RPC_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_SESSIONS = 100;
 const DEFAULT_MAX_SESSIONS_PER_IP = 5;
 const DEFAULT_MAX_WS_PER_IP = 5;
+const DEFAULT_HTTP_POLL_WAIT_MS = 20_000;
+const MAX_HTTP_POLL_WAIT_MS = 25_000;
+const DEFAULT_HTTP_DEVICE_TIMEOUT_MS = 60_000;
+const MAX_HTTP_EVENT_QUEUE = 256;
 
 function envInt(name, fallback) {
   const raw = process.env[name];
@@ -215,6 +219,13 @@ export function createRelayServer(options = {}) {
     'MAX_WS_TOTAL',
     maxSessions > 0 ? maxSessions : DEFAULT_MAX_SESSIONS
   );
+  const httpDeviceTimeoutMs = clamp(
+    options.httpDeviceTimeoutMs !== undefined
+      ? Number(options.httpDeviceTimeoutMs)
+      : envInt('HTTP_DEVICE_TIMEOUT_MS', DEFAULT_HTTP_DEVICE_TIMEOUT_MS),
+    5_000,
+    300_000
+  );
   const quiet = Boolean(options.quiet);
   const logger = options.logger ?? ((level, msg, meta) => {
     if (quiet) return;
@@ -289,7 +300,48 @@ export function createRelayServer(options = {}) {
       sessions: waiting + paired,
       maxSessions,
       uptimeSec: Math.floor((Date.now() - startedAt) / 1000),
+      transports: ['ws', 'http'],
     };
+  }
+
+  function isDeviceConnected(session) {
+    if (!session || session.destroyed) return false;
+    if (session.transport === 'http') {
+      return (Date.now() - session.lastSeenAt) < httpDeviceTimeoutMs;
+    }
+    return Boolean(session.ws && session.ws.readyState === WebSocket.OPEN);
+  }
+
+  function settleHttpPollWaiter(session, payload) {
+    if (!session || !session.pollWaiter) return false;
+    const waiter = session.pollWaiter;
+    session.pollWaiter = null;
+    clearTimeout(waiter.timer);
+    if (waiter.cleanup) waiter.cleanup();
+    sendJson(waiter.res, 200, payload);
+    return true;
+  }
+
+  function pushToDevice(session, payload) {
+    if (!session || session.destroyed) return false;
+    if (session.transport === 'http') {
+      if (session.pollWaiter) {
+        return settleHttpPollWaiter(session, {
+          ok: true,
+          events: [payload],
+          expiresAt: session.expiresAt,
+        });
+      }
+      if (!Array.isArray(session.eventQueue)) {
+        session.eventQueue = [];
+      }
+      if (session.eventQueue.length >= MAX_HTTP_EVENT_QUEUE) {
+        session.eventQueue.shift();
+      }
+      session.eventQueue.push(payload);
+      return true;
+    }
+    return sendWsJson(session.ws, payload);
   }
 
   function rejectUpgrade(socket, statusCode, statusText, errorCode) {
@@ -325,19 +377,37 @@ export function createRelayServer(options = {}) {
     if (sessionsById.get(session.sessionId) === session) {
       sessionsById.delete(session.sessionId);
     }
-    if (wsToSession.get(session.ws) === session) {
+    if (session.ws && wsToSession.get(session.ws) === session) {
       wsToSession.delete(session.ws);
+    }
+
+    if (session.pollWaiter) {
+      const queued = Array.isArray(session.eventQueue) ? session.eventQueue.splice(0) : [];
+      settleHttpPollWaiter(session, {
+        ok: true,
+        closed: true,
+        reason: reason || 'session_closed',
+        events: queued,
+      });
     }
 
     session.pairCode = null;
     session.sessionToken = null;
+    session.deviceToken = null;
+    if (Array.isArray(session.eventQueue)) {
+      session.eventQueue.length = 0;
+    }
     failPendingRpcs(session, reason || 'session_closed');
-    logger('info', 'session_destroyed', { sessionId: session.sessionId, reason: reason || 'closed' });
+    logger('info', 'session_destroyed', {
+      sessionId: session.sessionId,
+      transport: session.transport || 'ws',
+      reason: reason || 'closed',
+    });
   }
 
   function expireSession(session) {
     if (!session || session.destroyed) return;
-    sendWsJson(session.ws, {
+    pushToDevice(session, {
       type: 'session_expired',
       sessionId: session.sessionId,
       reason: 'expired',
@@ -389,7 +459,7 @@ export function createRelayServer(options = {}) {
         }
         targetSession.pairCode = null;
         sessionLocked = true;
-        sendWsJson(targetSession.ws, {
+        pushToDevice(targetSession, {
           type: 'pair_locked',
           sessionId: targetSession.sessionId,
           reason: 'too_many_failed_attempts',
@@ -413,7 +483,7 @@ export function createRelayServer(options = {}) {
 
   function dispatchRpc(session, method, params, timeoutMs, res) {
     return new Promise((resolve, reject) => {
-      if (!session || session.destroyed || session.state !== 'paired' || session.ws.readyState !== WebSocket.OPEN) {
+      if (!session || session.destroyed || session.state !== 'paired' || !isDeviceConnected(session)) {
         const err = new Error('session_closed');
         err.status = 410;
         err.errorCode = 'session_closed';
@@ -472,7 +542,7 @@ export function createRelayServer(options = {}) {
         res.on('close', onResClose);
       }
 
-      const sent = sendWsJson(session.ws, {
+      const sent = pushToDevice(session, {
         type: 'rpc_request',
         reqId,
         method,
@@ -559,7 +629,12 @@ export function createRelayServer(options = {}) {
 
         const session = {
           sessionId: generateSessionId(),
+          transport: 'ws',
           ws,
+          deviceToken: null,
+          eventQueue: null,
+          pollWaiter: null,
+          lastSeenAt: now,
           state: 'waiting',
           pairCode,
           sessionToken: null,
@@ -713,7 +788,7 @@ export function createRelayServer(options = {}) {
       return null;
     }
 
-    if (session.ws.readyState !== WebSocket.OPEN) {
+    if (!isDeviceConnected(session)) {
       destroySession(session, 'device_disconnected');
       sendJson(res, 410, { ok: false, error: 'device_disconnected' });
       return null;
@@ -729,6 +804,34 @@ export function createRelayServer(options = {}) {
       return null;
     }
 
+    return session;
+  }
+
+  function authenticateDeviceSession(req, res, sessionId) {
+    const token = extractBearerToken(req);
+    if (!token) {
+      sendJson(res, 401, { ok: false, error: 'missing_token' });
+      return null;
+    }
+    if (typeof sessionId !== 'string' || !sessionId.trim()) {
+      sendJson(res, 400, { ok: false, error: 'invalid_session_id' });
+      return null;
+    }
+    const session = sessionsById.get(sessionId.trim());
+    if (!session || session.destroyed || session.transport !== 'http') {
+      sendJson(res, 410, { ok: false, error: 'session_gone' });
+      return null;
+    }
+    if (Date.now() >= session.expiresAt) {
+      expireSession(session);
+      sendJson(res, 410, { ok: false, error: 'session_expired' });
+      return null;
+    }
+    if (!session.deviceToken || !safeEqual(token, session.deviceToken)) {
+      sendJson(res, 401, { ok: false, error: 'invalid_token' });
+      return null;
+    }
+    session.lastSeenAt = Date.now();
     return session;
   }
 
@@ -755,6 +858,283 @@ export function createRelayServer(options = {}) {
       }
       const stats = getStats();
       sendJson(res, 200, { ok: true, ...stats });
+      return;
+    }
+
+    // 1.5. Pure HTTPS device long-polling endpoints (CDN / no-WSS compatible)
+    if (pathname.startsWith('/api/device/')) {
+      if (method !== 'POST') {
+        sendJson(res, 405, { ok: false, error: 'method_not_allowed' }, { Allow: 'POST' });
+        return;
+      }
+
+      // POST /api/device/register
+      if (pathname === '/api/device/register') {
+        if (!checkRelaySecret(req)) {
+          sendJson(res, 401, { ok: false, error: 'unauthorized_relay_secret' });
+          return;
+        }
+        let body;
+        try {
+          body = await readJsonBody(req, Math.min(maxPayloadBytes, 64 * 1024));
+        } catch (err) {
+          sendJson(res, err.status || 400, { ok: false, error: err.errorCode || 'invalid_json' });
+          return;
+        }
+
+        const pairCode = normalizePairCode(body.pairCode);
+        if (!isValidPairCode(pairCode)) {
+          sendJson(res, 400, { ok: false, error: 'invalid_pair_code' });
+          return;
+        }
+        const conflict = waitingByPairCode.get(pairCode);
+        if (conflict) {
+          sendJson(res, 409, { ok: false, error: 'pair_code_conflict' });
+          return;
+        }
+
+        const clientIp = getClientIp(req);
+        if (maxSessions > 0 && sessionsById.size >= maxSessions) {
+          sendJson(res, 503, { ok: false, error: 'capacity_full' });
+          return;
+        }
+        if (maxSessionsPerIp > 0 && countSessionsForIp(clientIp) >= maxSessionsPerIp) {
+          sendJson(res, 503, { ok: false, error: 'ip_capacity_full' });
+          return;
+        }
+
+        claimedCodes.delete(pairCode);
+        const now = Date.now();
+        const ttlSec = clamp(
+          body.ttlSec !== undefined ? Number(body.ttlSec) : 1800,
+          minSessionTtlSec,
+          maxSessionTtlSec
+        );
+        const expiresAt = now + ttlSec * 1000;
+        const deviceMeta = (body.deviceMeta && typeof body.deviceMeta === 'object' && !Array.isArray(body.deviceMeta))
+          ? body.deviceMeta
+          : {};
+        const deviceToken = crypto.randomBytes(32).toString('hex');
+
+        const session = {
+          sessionId: generateSessionId(),
+          transport: 'http',
+          ws: null,
+          deviceToken,
+          eventQueue: [],
+          pollWaiter: null,
+          lastSeenAt: now,
+          state: 'waiting',
+          pairCode,
+          sessionToken: null,
+          deviceMeta,
+          clientName: null,
+          peerAddr: null,
+          clientIp,
+          createdAt: now,
+          expiresAt,
+          failedAttempts: 0,
+          destroyed: false,
+          pendingRpcs: new Map(),
+        };
+
+        sessionsById.set(session.sessionId, session);
+        waitingByPairCode.set(pairCode, session);
+        logger('info', 'session_waiting', { sessionId: session.sessionId, transport: 'http', ttlSec });
+        sendJson(res, 200, {
+          ok: true,
+          sessionId: session.sessionId,
+          deviceToken,
+          expiresAt: session.expiresAt,
+          pollWaitMs: DEFAULT_HTTP_POLL_WAIT_MS,
+        });
+        return;
+      }
+
+      // POST /api/device/poll
+      if (pathname === '/api/device/poll') {
+        let body;
+        try {
+          body = await readJsonBody(req, 16 * 1024);
+        } catch (err) {
+          sendJson(res, err.status || 400, { ok: false, error: err.errorCode || 'invalid_json' });
+          return;
+        }
+        const session = authenticateDeviceSession(req, res, body.sessionId);
+        if (!session) return;
+
+        if (session.eventQueue.length > 0) {
+          const events = session.eventQueue.splice(0);
+          sendJson(res, 200, { ok: true, events, expiresAt: session.expiresAt });
+          return;
+        }
+
+        const waitMs = clamp(
+          body.waitMs !== undefined ? Number(body.waitMs) : DEFAULT_HTTP_POLL_WAIT_MS,
+          0,
+          MAX_HTTP_POLL_WAIT_MS
+        );
+        if (waitMs <= 0) {
+          sendJson(res, 200, { ok: true, events: [], expiresAt: session.expiresAt });
+          return;
+        }
+
+        if (session.pollWaiter) {
+          settleHttpPollWaiter(session, {
+            ok: true,
+            superseded: true,
+            events: [],
+            expiresAt: session.expiresAt,
+          });
+        }
+
+        const onClose = () => {
+          if (session.pollWaiter && session.pollWaiter.res === res) {
+            clearTimeout(session.pollWaiter.timer);
+            session.pollWaiter = null;
+          }
+        };
+        const timer = setTimeout(() => {
+          if (session.pollWaiter && session.pollWaiter.res === res) {
+            session.lastSeenAt = Date.now();
+            settleHttpPollWaiter(session, {
+              ok: true,
+              events: [],
+              expiresAt: session.expiresAt,
+            });
+          }
+        }, waitMs);
+        res.on('close', onClose);
+        session.pollWaiter = {
+          res,
+          timer,
+          cleanup: () => res.off('close', onClose),
+        };
+        return;
+      }
+
+      // POST /api/device/reply
+      if (pathname === '/api/device/reply') {
+        let body;
+        try {
+          body = await readJsonBody(req, maxPayloadBytes);
+        } catch (err) {
+          sendJson(res, err.status || 400, { ok: false, error: err.errorCode || 'invalid_json' });
+          return;
+        }
+        const session = authenticateDeviceSession(req, res, body.sessionId);
+        if (!session) return;
+
+        if (typeof body.reqId !== 'string' || !body.reqId) {
+          sendJson(res, 400, { ok: false, error: 'invalid_req_id' });
+          return;
+        }
+        const pending = session.pendingRpcs.get(body.reqId);
+        if (pending) {
+          clearTimeout(pending.timer);
+          session.pendingRpcs.delete(body.reqId);
+          const payload = { ok: Boolean(body.ok) };
+          if (body.result !== undefined) payload.result = body.result;
+          if (body.error !== undefined) payload.error = body.error;
+          pending.resolve(payload);
+        }
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      // POST /api/device/refresh
+      if (pathname === '/api/device/refresh') {
+        let body;
+        try {
+          body = await readJsonBody(req, 64 * 1024);
+        } catch (err) {
+          sendJson(res, err.status || 400, { ok: false, error: err.errorCode || 'invalid_json' });
+          return;
+        }
+        const session = authenticateDeviceSession(req, res, body.sessionId);
+        if (!session) return;
+        if (session.state !== 'waiting') {
+          sendJson(res, 409, { ok: false, error: 'already_paired' });
+          return;
+        }
+        const newCode = normalizePairCode(body.pairCode);
+        if (!isValidPairCode(newCode)) {
+          sendJson(res, 400, { ok: false, error: 'invalid_pair_code' });
+          return;
+        }
+        const conflict = waitingByPairCode.get(newCode);
+        if (conflict && conflict !== session) {
+          sendJson(res, 409, { ok: false, error: 'pair_code_conflict' });
+          return;
+        }
+        if (session.pairCode && waitingByPairCode.get(session.pairCode) === session) {
+          waitingByPairCode.delete(session.pairCode);
+        }
+        claimedCodes.delete(newCode);
+        session.pairCode = newCode;
+        session.failedAttempts = 0;
+        waitingByPairCode.set(newCode, session);
+        if (body.ttlSec !== undefined) {
+          const ttlSec = clamp(Number(body.ttlSec), minSessionTtlSec, maxSessionTtlSec);
+          session.expiresAt = Date.now() + ttlSec * 1000;
+        }
+        if (body.deviceMeta && typeof body.deviceMeta === 'object' && !Array.isArray(body.deviceMeta)) {
+          session.deviceMeta = body.deviceMeta;
+        }
+        logger('info', 'session_pair_refreshed', { sessionId: session.sessionId, transport: 'http' });
+        sendJson(res, 200, { ok: true, sessionId: session.sessionId, expiresAt: session.expiresAt });
+        return;
+      }
+
+      // POST /api/device/extend
+      if (pathname === '/api/device/extend') {
+        let body;
+        try {
+          body = await readJsonBody(req, 16 * 1024);
+        } catch (err) {
+          sendJson(res, err.status || 400, { ok: false, error: err.errorCode || 'invalid_json' });
+          return;
+        }
+        const session = authenticateDeviceSession(req, res, body.sessionId);
+        if (!session) return;
+        const now = Date.now();
+        const addSec = clamp(
+          body.ttlSec !== undefined ? Number(body.ttlSec) : 1800,
+          minSessionTtlSec,
+          maxSessionTtlSec
+        );
+        const maxExpiresAt = now + maxSessionTtlSec * 1000;
+        const base = Math.max(now, session.expiresAt);
+        session.expiresAt = Math.min(maxExpiresAt, base + addSec * 1000);
+        logger('info', 'session_ttl_extended', {
+          sessionId: session.sessionId,
+          transport: 'http',
+          expiresAt: session.expiresAt,
+        });
+        sendJson(res, 200, { ok: true, sessionId: session.sessionId, expiresAt: session.expiresAt });
+        return;
+      }
+
+      // POST /api/device/disconnect
+      if (pathname === '/api/device/disconnect') {
+        let body;
+        try {
+          body = await readJsonBody(req, 16 * 1024);
+        } catch (err) {
+          sendJson(res, err.status || 400, { ok: false, error: err.errorCode || 'invalid_json' });
+          return;
+        }
+        const session = authenticateDeviceSession(req, res, body.sessionId);
+        if (!session) return;
+        const reason = typeof body.reason === 'string' && body.reason.trim()
+          ? body.reason.trim().slice(0, 64)
+          : 'device_disconnect';
+        destroySession(session, reason);
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      sendJson(res, 404, { ok: false, error: 'not_found' });
       return;
     }
 
@@ -828,7 +1208,7 @@ export function createRelayServer(options = {}) {
         || session.destroyed
         || sessionExpired
         || session.state !== 'waiting'
-        || session.ws.readyState !== WebSocket.OPEN
+        || !isDeviceConnected(session)
         || (requestedSessionId && session.sessionId !== requestedSessionId);
 
       if (sessionInvalid) {
@@ -869,7 +1249,7 @@ export function createRelayServer(options = {}) {
       // Reset IP failure counter after legitimate successful pairing
       ipFailures.delete(clientIp);
 
-      sendWsJson(session.ws, {
+      pushToDevice(session, {
         type: 'peer_paired',
         sessionId: session.sessionId,
         clientName: session.clientName,
@@ -1041,7 +1421,7 @@ export function createRelayServer(options = {}) {
           // ignore body errors on disconnect
         }
 
-        sendWsJson(session.ws, {
+        pushToDevice(session, {
           type: 'peer_disconnected',
           reason: 'client_disconnect',
         });
@@ -1163,6 +1543,8 @@ export function createRelayServer(options = {}) {
     for (const session of Array.from(sessionsById.values())) {
       if (now >= session.expiresAt) {
         expireSession(session);
+      } else if (session.transport === 'http' && !session.pollWaiter && (now - session.lastSeenAt) >= httpDeviceTimeoutMs) {
+        destroySession(session, 'device_heartbeat_timeout');
       }
     }
     for (const [code, entry] of claimedCodes.entries()) {
