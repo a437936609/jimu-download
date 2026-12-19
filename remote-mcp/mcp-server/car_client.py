@@ -311,7 +311,7 @@ class CarClient:
 
     @property
     def is_connected(self) -> bool:
-        return self._session is not None and not self._session.is_expired_locally()
+        return self._session is not None
 
     def clear_session(self) -> None:
         self._session = None
@@ -718,9 +718,6 @@ class CarClient:
         sess = self._session
         if sess is None:
             raise CarNotPairedError()
-        if sess.is_expired_locally():
-            self._session = None
-            raise CarSessionExpiredError("本地检测到会话已超出到期时间，已自动清空会话，请重新配对。")
 
         if sess.mode == "relay":
             url = f"{sess.endpoint}/api/sessions/{urllib.parse.quote(sess.session_id, safe='')}/rpc"
@@ -770,6 +767,10 @@ class CarClient:
                 status_code=status,
                 details=payload,
             )
+
+        new_expires_ms = _normalize_expires_ms(payload.get("expiresAt"))
+        if new_expires_ms > 0:
+            sess.expires_at_ms = new_expires_ms
 
         if payload.get("ok") is False:
             err_code, err_msg = self._extract_error_message(payload, f"RPC {method} failed")

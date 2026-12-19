@@ -1317,7 +1317,12 @@ export function createRelayServer(options = {}) {
 
         try {
           const rpcResult = await dispatchRpc(session, body.method.trim(), rpcParams, timeoutMs, res);
-          sendJson(res, 200, rpcResult);
+          sendJson(
+            res,
+            200,
+            { ...rpcResult, expiresAt: session.expiresAt },
+            { 'X-Session-Expires-At': String(session.expiresAt) }
+          );
         } catch (err) {
           const status = err.status || 500;
           sendJson(res, status, { ok: false, error: err.errorCode || 'rpc_failed' });
@@ -1396,6 +1401,7 @@ export function createRelayServer(options = {}) {
           'Content-Length': String(imgBuf.length),
           'Cache-Control': 'no-store',
           'X-Content-Type-Options': 'nosniff',
+          'X-Session-Expires-At': String(session.expiresAt),
         };
         if (Number.isFinite(r.width)) headers['X-Image-Width'] = String(r.width);
         if (Number.isFinite(r.height)) headers['X-Image-Height'] = String(r.height);

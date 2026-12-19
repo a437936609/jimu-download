@@ -253,31 +253,51 @@ public final class RelayWsClient {
         }
     }
 
-    public void sendExtendTtl(final int ttlSec) {
-        final int clampedTtl = Math.max(60, Math.min(7200, ttlSec));
+    public void sendExtendTtl(final int addTtlSec) {
+        final int clampedTtl = Math.max(60, Math.min(7200, addTtlSec));
         if (useHttpPolling) {
             final String sid = httpSessionId;
             final String tok = httpDeviceToken;
             final String base = httpBaseUrl;
             if (sid.isEmpty() || tok.isEmpty() || base.isEmpty()) {
+                auditLog.warn("relay", "HTTPS 续期失败：当前转发会话未就绪（sessionId/token 为空）");
                 return;
             }
             rpcPool.execute(new Runnable() {
                 @Override
                 public void run() {
-                    try {
-                        JSONObject body = new JSONObject();
-                        body.put("sessionId", sid);
-                        body.put("ttlSec", clampedTtl);
-                        HttpPostResult res = postJson(base + "/api/device/extend", body, tok, null);
-                        if (res.code == 200 && res.json != null) {
-                            long exp = res.json.optLong("expiresAt", 0L);
-                            if (exp > 0L) {
-                                listener.onTtlExtended(exp);
+                    final int maxAttempts = 3;
+                    for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+                        try {
+                            JSONObject body = new JSONObject();
+                            body.put("sessionId", sid);
+                            body.put("ttlSec", clampedTtl);
+                            HttpPostResult res = postJson(base + "/api/device/extend", body, tok, null);
+                            if (res.code == 200 && res.json != null) {
+                                long exp = res.json.optLong("expiresAt", 0L);
+                                if (exp > 0L) {
+                                    listener.onTtlExtended(exp);
+                                }
+                                auditLog.info("relay", "HTTPS 转发续期成功（+" + (clampedTtl / 60) + " 分钟）");
+                                return;
                             }
+                            String errMsg = res.json != null ? res.json.optString("error", "") : "";
+                            if (res.code == 401 || res.code == 410) {
+                                auditLog.warn("relay", "HTTPS 转发续期被拒（HTTP " + res.code
+                                        + (errMsg.isEmpty() ? "" : ": " + errMsg) + "）");
+                                return;
+                            }
+                            auditLog.warn("relay", "HTTPS 转发续期返回 HTTP " + res.code
+                                    + (errMsg.isEmpty() ? "" : ": " + errMsg)
+                                    + "（第 " + attempt + "/" + maxAttempts + " 次）");
+                        } catch (Throwable t) {
+                            String msg = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
+                            auditLog.warn("relay", "HTTPS 转发续期异常：" + msg
+                                    + "（第 " + attempt + "/" + maxAttempts + " 次）");
                         }
-                    } catch (Throwable ignored) {
-                        // ignore
+                        if (attempt < maxAttempts) {
+                            sleepQuietly(1000L);
+                        }
                     }
                 }
             });
@@ -287,9 +307,12 @@ public final class RelayWsClient {
             JSONObject msg = new JSONObject();
             msg.put("type", "extend_ttl");
             msg.put("ttlSec", clampedTtl);
-            sendJson(msg);
-        } catch (Exception ignored) {
-            // ignore
+            boolean sent = sendJson(msg);
+            if (!sent) {
+                auditLog.warn("relay", "WebSocket 续期发送失败：当前连接未就绪");
+            }
+        } catch (Exception e) {
+            auditLog.warn("relay", "WebSocket 续期构造失败：" + e.getMessage());
         }
     }
 

@@ -314,7 +314,7 @@ public final class RemoteMcpService extends Service {
             redBorderController.updateExpiresAt(newExpires);
         }
         if (relayWsClient != null && !config.getRelayUrl().isEmpty()) {
-            relayWsClient.sendExtendTtl(sessionManager.getRemainingSeconds());
+            relayWsClient.sendExtendTtl(Math.max(1, minutes) * 60);
         }
         publishStatusAndNotification();
     }
@@ -467,6 +467,11 @@ public final class RemoteMcpService extends Service {
             @Override
             public String getCurrentStateName() {
                 return sessionManager.snapshot().stateName();
+            }
+
+            @Override
+            public long getSessionExpiresAtMs() {
+                return sessionManager.getExpiresAtMs();
             }
         };
     }
