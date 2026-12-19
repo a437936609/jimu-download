@@ -49,6 +49,8 @@ public final class LocalMcpHttpServer {
         void onLanClientDisconnect();
 
         String getCurrentStateName();
+
+        long getSessionExpiresAtMs();
     }
 
     private final int desiredPort;
@@ -227,12 +229,20 @@ public final class LocalMcpHttpServer {
                 JSONObject resp = new JSONObject();
                 resp.put("ok", true);
                 resp.put("result", result);
+                long exp = callbacks.getSessionExpiresAtMs();
+                if (exp > 0L) {
+                    resp.put("expiresAt", exp);
+                }
                 writeJson(out, 200, resp);
             } catch (Throwable t) {
                 JSONObject resp = new JSONObject();
                 resp.put("ok", false);
                 resp.put("error", t.getMessage() == null
                         ? t.getClass().getSimpleName() : t.getMessage());
+                long exp = callbacks.getSessionExpiresAtMs();
+                if (exp > 0L) {
+                    resp.put("expiresAt", exp);
+                }
                 writeJson(out, 200, resp);
             }
             return;

@@ -743,7 +743,10 @@ test('RPC timeout returns 504 and leaves session healthy for subsequent calls', 
       body: { method: 'fast.ping', timeoutMs: 2000 },
     });
     assert.equal(okRes.status, 200);
-    assert.deepEqual(okRes.json, { ok: true, result: { pong: true } });
+    assert.equal(okRes.json.ok, true);
+    assert.deepEqual(okRes.json.result, { pong: true });
+    assert.ok(typeof okRes.json.expiresAt === 'number' && okRes.json.expiresAt > Date.now());
+    assert.equal(okRes.headers['x-session-expires-at'], String(okRes.json.expiresAt));
 
     await dev.close();
   } finally {
