@@ -15,7 +15,7 @@ import java.util.Map;
 /**
  * 仅编码二维码为 Bitmap（车机无摄像头，不做扫码）。
  */
-final class QrBitmapEncoder {
+public final class QrBitmapEncoder {
 
     private QrBitmapEncoder() {
     }
@@ -24,7 +24,7 @@ final class QrBitmapEncoder {
      * @param content 完整 URL
      * @param sizePx  正方形边长（建议 400+，车机远距可读）
      */
-    static Bitmap encode(String content, int sizePx) throws Exception {
+    public static Bitmap encode(String content, int sizePx) throws Exception {
         if (content == null || content.isEmpty()) {
             throw new IllegalArgumentException("二维码内容为空");
         }

@@ -252,7 +252,7 @@
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- 卡片 2：自定义转发地址 + 可选接入密钥 + 局域网地址 -->
+                <!-- 卡片 2：三档转发模式（官方免费 / 仅局域网 / 自定义）+ 扫码/剪贴板导入 + 局域网地址 -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -269,55 +269,201 @@
                         android:textColor="@color/text_primary"
                         android:textSize="@dimen/text_item_title" />
 
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="@dimen/space_md"
-                        android:text="@string/remote_relay_url_label"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="@dimen/text_caption" />
-
-                    <EditText
-                        android:id="@+id/et_relay_url"
-                        android:layout_width="match_parent"
-                        android:layout_height="56dp"
-                        android:layout_marginTop="@dimen/space_xs"
-                        android:background="@drawable/bg_input"
-                        android:hint="@string/remote_relay_url_hint"
-                        android:imeOptions="actionNext"
-                        android:inputType="textUri"
-                        android:paddingLeft="@dimen/space_md"
-                        android:paddingRight="@dimen/space_md"
-                        android:singleLine="true"
-                        android:textColor="@color/text_primary"
-                        android:textColorHint="@color/text_muted"
-                        android:textSize="@dimen/text_secondary" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="@dimen/space_md"
-                        android:text="@string/remote_relay_secret_label"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="@dimen/text_caption" />
-
+                    <!-- 三档模式一键切换条（对齐右侧 15/30/60 分钟分段按钮风格） -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="@dimen/space_xs"
-                        android:gravity="center_vertical"
+                        android:layout_marginTop="@dimen/space_md"
                         android:orientation="horizontal">
 
-                        <EditText
-                            android:id="@+id/et_relay_secret"
+                        <Button
+                            android:id="@+id/btn_mode_official"
+                            style="@style/Widget.Uestcit.Button.Ghost"
                             android:layout_width="0dp"
-                            android:layout_height="56dp"
-                            android:layout_marginEnd="@dimen/space_md"
+                            android:layout_height="50dp"
+                            android:layout_marginEnd="@dimen/space_sm"
                             android:layout_weight="1"
+                            android:minHeight="50dp"
+                            android:paddingLeft="12dp"
+                            android:paddingRight="12dp"
+                            android:text="@string/remote_mode_official" />
+
+                        <Button
+                            android:id="@+id/btn_mode_lan"
+                            style="@style/Widget.Uestcit.Button.Ghost"
+                            android:layout_width="0dp"
+                            android:layout_height="50dp"
+                            android:layout_marginEnd="@dimen/space_sm"
+                            android:layout_weight="1"
+                            android:minHeight="50dp"
+                            android:paddingLeft="12dp"
+                            android:paddingRight="12dp"
+                            android:text="@string/remote_mode_lan" />
+
+                        <Button
+                            android:id="@+id/btn_mode_custom"
+                            style="@style/Widget.Uestcit.Button.Ghost"
+                            android:layout_width="0dp"
+                            android:layout_height="50dp"
+                            android:layout_weight="1"
+                            android:minHeight="50dp"
+                            android:paddingLeft="12dp"
+                            android:paddingRight="12dp"
+                            android:text="@string/remote_mode_custom" />
+                    </LinearLayout>
+
+                    <!-- 模式面板 A：官方免费公益转发（默认，零输入） -->
+                    <LinearLayout
+                        android:id="@+id/layout_mode_official"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_md"
+                        android:background="@drawable/bg_input"
+                        android:orientation="vertical"
+                        android:padding="@dimen/space_md">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="sans-serif-medium"
+                            android:text="@string/remote_official_title"
+                            android:textColor="@color/accent"
+                            android:textSize="@dimen/text_secondary" />
+
+                        <TextView
+                            android:id="@+id/tv_official_summary"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/space_xs"
+                            android:fontFamily="monospace"
+                            android:textColor="@color/text_primary"
+                            android:textSize="@dimen/text_caption" />
+
+                        <TextView
+                            android:id="@+id/tv_official_notice"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/space_xs"
+                            android:textColor="@color/text_muted"
+                            android:textSize="@dimen/text_caption" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/space_md"
+                            android:orientation="horizontal">
+
+                            <Button
+                                android:id="@+id/btn_test_official"
+                                style="@style/Widget.Uestcit.Button.Ghost"
+                                android:layout_width="0dp"
+                                android:layout_height="48dp"
+                                android:layout_marginEnd="@dimen/space_sm"
+                                android:layout_weight="1"
+                                android:minHeight="48dp"
+                                android:paddingLeft="12dp"
+                                android:paddingRight="12dp"
+                                android:text="@string/remote_btn_test_relay" />
+
+                            <Button
+                                android:id="@+id/btn_sync_official"
+                                style="@style/Widget.Uestcit.Button.Ghost"
+                                android:layout_width="0dp"
+                                android:layout_height="48dp"
+                                android:layout_weight="1"
+                                android:minHeight="48dp"
+                                android:paddingLeft="12dp"
+                                android:paddingRight="12dp"
+                                android:text="@string/remote_btn_sync_official" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <!-- 模式面板 B：仅局域网 / USB 直连 -->
+                    <LinearLayout
+                        android:id="@+id/layout_mode_lan"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_md"
+                        android:background="@drawable/bg_input"
+                        android:orientation="vertical"
+                        android:padding="@dimen/space_md"
+                        android:visibility="gone">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/remote_lan_only_desc"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="@dimen/text_secondary" />
+                    </LinearLayout>
+
+                    <!-- 模式面板 C：自定义转发（手机扫码 + 剪贴板导入 + 明文切换 + 测连通） -->
+                    <LinearLayout
+                        android:id="@+id/layout_mode_custom"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_md"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal">
+
+                            <Button
+                                android:id="@+id/btn_qr_config"
+                                style="@style/Widget.Uestcit.Button.Accent"
+                                android:layout_width="0dp"
+                                android:layout_height="48dp"
+                                android:layout_marginEnd="@dimen/space_sm"
+                                android:layout_weight="1.2"
+                                android:minHeight="48dp"
+                                android:paddingLeft="10dp"
+                                android:paddingRight="10dp"
+                                android:text="@string/remote_btn_qr_config" />
+
+                            <Button
+                                android:id="@+id/btn_paste_config"
+                                style="@style/Widget.Uestcit.Button.Ghost"
+                                android:layout_width="0dp"
+                                android:layout_height="48dp"
+                                android:layout_marginEnd="@dimen/space_sm"
+                                android:layout_weight="1"
+                                android:minHeight="48dp"
+                                android:paddingLeft="10dp"
+                                android:paddingRight="10dp"
+                                android:text="@string/remote_btn_paste_config" />
+
+                            <Button
+                                android:id="@+id/btn_test_custom"
+                                style="@style/Widget.Uestcit.Button.Ghost"
+                                android:layout_width="0dp"
+                                android:layout_height="48dp"
+                                android:layout_weight="0.85"
+                                android:minHeight="48dp"
+                                android:paddingLeft="10dp"
+                                android:paddingRight="10dp"
+                                android:text="@string/remote_btn_test_relay" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/space_md"
+                            android:text="@string/remote_relay_url_label"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="@dimen/text_caption" />
+
+                        <EditText
+                            android:id="@+id/et_relay_url"
+                            android:layout_width="match_parent"
+                            android:layout_height="54dp"
+                            android:layout_marginTop="@dimen/space_xs"
                             android:background="@drawable/bg_input"
-                            android:hint="@string/remote_relay_secret_hint"
-                            android:imeOptions="actionDone"
-                            android:inputType="textPassword"
+                            android:hint="@string/remote_relay_url_hint"
+                            android:imeOptions="actionNext"
+                            android:inputType="textUri"
                             android:paddingLeft="@dimen/space_md"
                             android:paddingRight="@dimen/space_md"
                             android:singleLine="true"
@@ -325,12 +471,59 @@
                             android:textColorHint="@color/text_muted"
                             android:textSize="@dimen/text_secondary" />
 
-                        <Button
-                            android:id="@+id/btn_save_relay"
-                            style="@style/Widget.Uestcit.Button.Ghost"
+                        <TextView
                             android:layout_width="wrap_content"
-                            android:layout_height="@dimen/btn_min_height"
-                            android:text="@string/remote_btn_save_relay" />
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/space_md"
+                            android:text="@string/remote_relay_secret_label"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="@dimen/text_caption" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/space_xs"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <EditText
+                                android:id="@+id/et_relay_secret"
+                                android:layout_width="0dp"
+                                android:layout_height="54dp"
+                                android:layout_marginEnd="@dimen/space_sm"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_input"
+                                android:hint="@string/remote_relay_secret_hint"
+                                android:imeOptions="actionDone"
+                                android:inputType="textPassword"
+                                android:paddingLeft="@dimen/space_md"
+                                android:paddingRight="@dimen/space_md"
+                                android:singleLine="true"
+                                android:textColor="@color/text_primary"
+                                android:textColorHint="@color/text_muted"
+                                android:textSize="@dimen/text_secondary" />
+
+                            <Button
+                                android:id="@+id/btn_toggle_secret"
+                                style="@style/Widget.Uestcit.Button.Ghost"
+                                android:layout_width="wrap_content"
+                                android:layout_height="54dp"
+                                android:layout_marginEnd="@dimen/space_sm"
+                                android:minHeight="54dp"
+                                android:paddingLeft="14dp"
+                                android:paddingRight="14dp"
+                                android:text="@string/remote_btn_show_secret" />
+
+                            <Button
+                                android:id="@+id/btn_save_relay"
+                                style="@style/Widget.Uestcit.Button.Ghost"
+                                android:layout_width="wrap_content"
+                                android:layout_height="54dp"
+                                android:minHeight="54dp"
+                                android:paddingLeft="16dp"
+                                android:paddingRight="16dp"
+                                android:text="@string/remote_btn_save_relay" />
+                        </LinearLayout>
                     </LinearLayout>
 
                     <TextView
