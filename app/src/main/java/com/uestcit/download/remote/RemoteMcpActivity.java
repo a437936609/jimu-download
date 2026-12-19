@@ -1,16 +1,18 @@
 package com.uestcit.download.remote;
 
 import android.content.BroadcastReceiver;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.graphics.Bitmap;
-import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.InputType;
 import android.view.View;
 import android.widget.Button;
 import android.widget.CompoundButton;
@@ -26,11 +28,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.SwitchCompat;
 import androidx.core.content.ContextCompat;
 
-import com.google.zxing.BarcodeFormat;
-import com.google.zxing.EncodeHintType;
-import com.google.zxing.common.BitMatrix;
-import com.google.zxing.qrcode.QRCodeWriter;
-import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
+import com.uestcit.download.QrBitmapEncoder;
 import com.uestcit.download.R;
 import com.uestcit.download.UiChrome;
 import com.uestcit.download.remote.adb.AdbKeyManager;
@@ -40,16 +38,15 @@ import com.uestcit.download.remote.ui.UiHierarchyEngine;
 
 import org.json.JSONObject;
 
-import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
  * 远程 MCP 调试控制页（1920×1080 横屏现代双栏座舱布局）：
- * - 左栏：总开关（含首次安全确认弹窗）、一次性 8 位配对码、刷新、续期、二维码、自定义转发 URL 与接入密钥、LAN 地址
+ * - 左栏：总开关（含首次安全确认弹窗）、一次性 8 位配对码、刷新、续期、二维码、
+ *   三档转发模式（官方免费 / 仅局域网 / 自定义）、手机扫码与剪贴板导入、连通性检测、LAN 地址
  * - 右栏：一键开无线 ADB 5555、一键授权环回密钥、一键开无障碍 UI 树、三项权限门闸、15/30/60 分钟时长、实时审计日志
  */
 public final class RemoteMcpActivity extends AppCompatActivity {
@@ -75,8 +72,22 @@ public final class RemoteMcpActivity extends AppCompatActivity {
     private View layoutQrBox;
     private ImageView ivPairQr;
 
+    private Button btnModeOfficial;
+    private Button btnModeLan;
+    private Button btnModeCustom;
+    private View layoutModeOfficial;
+    private View layoutModeLan;
+    private View layoutModeCustom;
+    private TextView tvOfficialSummary;
+    private TextView tvOfficialNotice;
+    private Button btnTestOfficial;
+    private Button btnSyncOfficial;
+    private Button btnQrConfig;
+    private Button btnPasteConfig;
+    private Button btnTestCustom;
     private EditText etRelayUrl;
     private EditText etRelaySecret;
+    private Button btnToggleSecret;
     private Button btnSaveRelay;
     private TextView tvRelayStatus;
     private TextView tvLanInfo;
@@ -98,10 +109,15 @@ public final class RemoteMcpActivity extends AppCompatActivity {
     private TextView tvAuditLog;
     private Button btnClearLog;
 
+    private RelayQrConfigDialog qrConfigDialog;
     private String lastQrPayload = "";
     private Bitmap lastQrBitmap;
     private boolean receiverRegistered = false;
     private boolean bindingSwitches = false;
+    private boolean secretVisible = false;
+    private boolean autoSyncTried = false;
+    private String lastHealthCheckText = "";
+    private int lastHealthCheckColorRes = R.color.text_secondary;
     private int capabilityTickCount = 0;
 
     private final BroadcastReceiver stateReceiver = new BroadcastReceiver() {
@@ -156,6 +172,7 @@ public final class RemoteMcpActivity extends AppCompatActivity {
 
         bindViews();
         bindInputsAndListeners();
+        refreshRelayModeUi();
         refreshUiState();
         refreshCapabilitiesAsync();
         refreshAuditLogView();
@@ -170,6 +187,7 @@ public final class RemoteMcpActivity extends AppCompatActivity {
         mainHandler.post(uiTicker);
         refreshCapabilitiesAsync();
         refreshAuditLogView();
+        maybeAutoSyncOfficialConfig();
     }
 
     @Override
@@ -182,6 +200,10 @@ public final class RemoteMcpActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (qrConfigDialog != null) {
+            qrConfigDialog.dismissSafely();
+            qrConfigDialog = null;
+        }
         bgExecutor.shutdownNow();
         if (lastQrBitmap != null && !lastQrBitmap.isRecycled()) {
             lastQrBitmap.recycle();
@@ -211,8 +233,22 @@ public final class RemoteMcpActivity extends AppCompatActivity {
         layoutQrBox = findViewById(R.id.layout_qr_box);
         ivPairQr = findViewById(R.id.iv_pair_qr);
 
+        btnModeOfficial = findViewById(R.id.btn_mode_official);
+        btnModeLan = findViewById(R.id.btn_mode_lan);
+        btnModeCustom = findViewById(R.id.btn_mode_custom);
+        layoutModeOfficial = findViewById(R.id.layout_mode_official);
+        layoutModeLan = findViewById(R.id.layout_mode_lan);
+        layoutModeCustom = findViewById(R.id.layout_mode_custom);
+        tvOfficialSummary = findViewById(R.id.tv_official_summary);
+        tvOfficialNotice = findViewById(R.id.tv_official_notice);
+        btnTestOfficial = findViewById(R.id.btn_test_official);
+        btnSyncOfficial = findViewById(R.id.btn_sync_official);
+        btnQrConfig = findViewById(R.id.btn_qr_config);
+        btnPasteConfig = findViewById(R.id.btn_paste_config);
+        btnTestCustom = findViewById(R.id.btn_test_custom);
         etRelayUrl = findViewById(R.id.et_relay_url);
         etRelaySecret = findViewById(R.id.et_relay_secret);
+        btnToggleSecret = findViewById(R.id.btn_toggle_secret);
         btnSaveRelay = findViewById(R.id.btn_save_relay);
         tvRelayStatus = findViewById(R.id.tv_relay_status);
         tvLanInfo = findViewById(R.id.tv_lan_info);
@@ -236,8 +272,8 @@ public final class RemoteMcpActivity extends AppCompatActivity {
     }
 
     private void bindInputsAndListeners() {
-        etRelayUrl.setText(config.getRelayUrl());
-        etRelaySecret.setText(config.getRelaySecret());
+        etRelayUrl.setText(config.getCustomRelayUrl());
+        etRelaySecret.setText(config.getCustomRelaySecret());
 
         bindingSwitches = true;
         swAllowShell.setChecked(config.isAllowShell());
@@ -254,7 +290,9 @@ public final class RemoteMcpActivity extends AppCompatActivity {
                     RemoteMcpService.requestStop(RemoteMcpActivity.this);
                     Toast.makeText(RemoteMcpActivity.this, "已立即断开并关闭远程 MCP", Toast.LENGTH_SHORT).show();
                 } else {
-                    saveRelayFieldsQuietly();
+                    if (config.isCustomRelayMode()) {
+                        saveCustomRelayFieldsQuietly();
+                    }
                     if (!config.isFirstConfirmAccepted()) {
                         showFirstStartConfirmDialog();
                     } else {
@@ -283,20 +321,68 @@ public final class RemoteMcpActivity extends AppCompatActivity {
             }
         });
 
+        // 三档转发模式切换
+        View.OnClickListener modeClick = new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                String targetMode = RemoteMcpConfig.RELAY_MODE_OFFICIAL;
+                int id = v.getId();
+                if (id == R.id.btn_mode_lan) {
+                    targetMode = RemoteMcpConfig.RELAY_MODE_LAN;
+                } else if (id == R.id.btn_mode_custom) {
+                    targetMode = RemoteMcpConfig.RELAY_MODE_CUSTOM;
+                }
+                switchRelayMode(targetMode);
+            }
+        };
+        btnModeOfficial.setOnClickListener(modeClick);
+        btnModeLan.setOnClickListener(modeClick);
+        btnModeCustom.setOnClickListener(modeClick);
+
+        // 官方模式：测连通 + 同步最新官方配置
+        btnTestOfficial.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                runHealthCheck(config.getOfficialRelayUrl(), config.getOfficialRelaySecret(), btnTestOfficial);
+            }
+        });
+        btnSyncOfficial.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                syncOfficialConfigManual();
+            }
+        });
+
+        // 自定义模式：手机扫码填写 + 剪贴板导入 + 测连通 + 明文切换 + 保存
+        btnQrConfig.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openQrConfigDialog();
+            }
+        });
+        btnPasteConfig.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                importFromClipboard();
+            }
+        });
+        btnTestCustom.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                saveCustomRelayFieldsQuietly();
+                runHealthCheck(config.getCustomRelayUrl(), config.getCustomRelaySecret(), btnTestCustom);
+            }
+        });
+        btnToggleSecret.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                toggleSecretVisibility();
+            }
+        });
         btnSaveRelay.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                saveRelayFieldsQuietly();
-                String normalized = RemoteMcpConfig.normalizeRelayWsUrl(config.getRelayUrl());
-                if (RemoteMcpStatus.isRunning()) {
-                    RemoteMcpService.requestReconnectRelay(RemoteMcpActivity.this);
-                    Toast.makeText(RemoteMcpActivity.this,
-                            normalized.isEmpty() ? "已切为仅局域网直连" : "已保存并重连转发服务器",
-                            Toast.LENGTH_SHORT).show();
-                } else {
-                    Toast.makeText(RemoteMcpActivity.this, "转发配置已保存", Toast.LENGTH_SHORT).show();
-                }
-                refreshUiState();
+                saveCustomRelayWithSmartSplit();
             }
         });
 
@@ -435,6 +521,291 @@ public final class RemoteMcpActivity extends AppCompatActivity {
         });
     }
 
+    private void switchRelayMode(String targetMode) {
+        String current = config.getRelayMode();
+        if (RemoteMcpConfig.RELAY_MODE_CUSTOM.equals(current)) {
+            saveCustomRelayFieldsQuietly();
+        }
+        if (targetMode.equals(current)) {
+            refreshRelayModeUi();
+            return;
+        }
+        config.setRelayMode(targetMode);
+        lastHealthCheckText = "";
+        lastHealthCheckColorRes = R.color.text_secondary;
+        refreshRelayModeUi();
+        auditLog.info("config", "转发模式切换为：" + config.getRelayModeLabel());
+
+        if (RemoteMcpStatus.isRunning()) {
+            if (RemoteMcpStatus.getState() == RemoteMcpStatus.STATE_PAIRED) {
+                Toast.makeText(this, "已切为「" + config.getRelayModeLabel() + "」，当前会话断开后生效",
+                        Toast.LENGTH_SHORT).show();
+            } else {
+                RemoteMcpService.requestReconnectRelay(this);
+                Toast.makeText(this, "已切为「" + config.getRelayModeLabel() + "」并刷新连接",
+                        Toast.LENGTH_SHORT).show();
+            }
+        } else {
+            Toast.makeText(this, "已切换为：" + config.getRelayModeLabel(), Toast.LENGTH_SHORT).show();
+        }
+        refreshUiState();
+
+        if (RemoteMcpConfig.RELAY_MODE_OFFICIAL.equals(targetMode)) {
+            maybeAutoSyncOfficialConfig();
+        }
+    }
+
+    private void refreshRelayModeUi() {
+        String mode = config.getRelayMode();
+        styleSegmentButton(btnModeOfficial, RemoteMcpConfig.RELAY_MODE_OFFICIAL.equals(mode));
+        styleSegmentButton(btnModeLan, RemoteMcpConfig.RELAY_MODE_LAN.equals(mode));
+        styleSegmentButton(btnModeCustom, RemoteMcpConfig.RELAY_MODE_CUSTOM.equals(mode));
+
+        layoutModeOfficial.setVisibility(
+                RemoteMcpConfig.RELAY_MODE_OFFICIAL.equals(mode) ? View.VISIBLE : View.GONE);
+        layoutModeLan.setVisibility(
+                RemoteMcpConfig.RELAY_MODE_LAN.equals(mode) ? View.VISIBLE : View.GONE);
+        layoutModeCustom.setVisibility(
+                RemoteMcpConfig.RELAY_MODE_CUSTOM.equals(mode) ? View.VISIBLE : View.GONE);
+
+        String sourceTag = config.hasOfficialSyncedOverride() ? "已同步最新" : "内置预设";
+        tvOfficialSummary.setText("节点：" + config.getOfficialRelayUrl() + "（" + sourceTag + "）");
+        tvOfficialNotice.setText(config.getOfficialRelayNotice());
+    }
+
+    private void openQrConfigDialog() {
+        saveCustomRelayFieldsQuietly();
+        if (qrConfigDialog != null) {
+            qrConfigDialog.dismissSafely();
+        }
+        qrConfigDialog = new RelayQrConfigDialog(
+                this,
+                config.getCustomRelayUrl(),
+                config.getCustomRelaySecret(),
+                new RelayQrConfigDialog.Callback() {
+                    @Override
+                    public void onConfigReceived(String relayUrl, String relaySecret) {
+                        applyImportedCustomConfig(relayUrl, relaySecret, "手机扫码");
+                    }
+                });
+        qrConfigDialog.show();
+    }
+
+    private void importFromClipboard() {
+        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (cm == null || !cm.hasPrimaryClip()) {
+            Toast.makeText(this, "剪贴板为空，请先复制转发配置", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        ClipData clip = cm.getPrimaryClip();
+        if (clip == null || clip.getItemCount() == 0) {
+            Toast.makeText(this, "剪贴板为空，请先复制转发配置", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        CharSequence seq = clip.getItemAt(0).coerceToText(this);
+        String raw = seq == null ? "" : seq.toString().trim();
+        RelayConfigParser.ParseResult parsed = RelayConfigParser.parse(raw);
+        if (!parsed.ok) {
+            Toast.makeText(this, parsed.errorMessage, Toast.LENGTH_LONG).show();
+            return;
+        }
+        applyImportedCustomConfig(parsed.relayUrl, parsed.relaySecret, "剪贴板(" + parsed.sourceFormat + ")");
+    }
+
+    private void applyImportedCustomConfig(String relayUrl, String relaySecret, String sourceLabel) {
+        String cleanUrl = relayUrl == null ? "" : relayUrl.trim();
+        String cleanSecret = relaySecret == null ? "" : relaySecret.trim();
+        etRelayUrl.setText(cleanUrl);
+        etRelaySecret.setText(cleanSecret);
+        config.setCustomRelayUrl(cleanUrl);
+        config.setCustomRelaySecret(cleanSecret);
+        config.setRelayMode(RemoteMcpConfig.RELAY_MODE_CUSTOM);
+        refreshRelayModeUi();
+
+        auditLog.info("config", "通过" + sourceLabel + "导入自定义转发：" + cleanUrl
+                + (cleanSecret.isEmpty() ? "（无密钥）" : "（含密钥）"));
+
+        String toastMsg = "已通过" + sourceLabel + "写入转发地址"
+                + (cleanSecret.isEmpty() ? "（密钥留空）" : "与接入密钥");
+        if (RemoteMcpStatus.isRunning() && RemoteMcpStatus.getState() != RemoteMcpStatus.STATE_PAIRED) {
+            RemoteMcpService.requestReconnectRelay(this);
+            toastMsg += "并重连";
+        }
+        Toast.makeText(this, toastMsg, Toast.LENGTH_LONG).show();
+        refreshUiState();
+        runHealthCheck(cleanUrl, cleanSecret, btnTestCustom);
+    }
+
+    private void toggleSecretVisibility() {
+        secretVisible = !secretVisible;
+        int cursor = etRelaySecret.getText() == null ? 0 : etRelaySecret.getText().length();
+        if (secretVisible) {
+            etRelaySecret.setInputType(
+                    InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+            btnToggleSecret.setText(R.string.remote_btn_hide_secret);
+        } else {
+            etRelaySecret.setInputType(
+                    InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            btnToggleSecret.setText(R.string.remote_btn_show_secret);
+        }
+        etRelaySecret.setSelection(Math.min(cursor, etRelaySecret.length()));
+    }
+
+    private void saveCustomRelayWithSmartSplit() {
+        String rawUrl = etRelayUrl.getText() == null ? "" : etRelayUrl.getText().toString().trim();
+        String rawSecret = etRelaySecret.getText() == null ? "" : etRelaySecret.getText().toString().trim();
+
+        // 若用户在地址栏直接粘贴了 jimu-relay:// 或「地址|密钥」，自动拆分
+        if (!rawUrl.isEmpty() && !RelayConfigParser.isLikelyValidRelayUrl(rawUrl)) {
+            RelayConfigParser.ParseResult parsed = RelayConfigParser.parse(rawUrl);
+            if (parsed.ok) {
+                rawUrl = parsed.relayUrl;
+                if (rawSecret.isEmpty() && parsed.hasSecret) {
+                    rawSecret = parsed.relaySecret;
+                }
+                etRelayUrl.setText(rawUrl);
+                etRelaySecret.setText(rawSecret);
+            }
+        }
+
+        if (!rawUrl.isEmpty() && !RelayConfigParser.isLikelyValidRelayUrl(rawUrl)) {
+            Toast.makeText(this, "转发地址格式无效，请检查（例如 https://relay.example.com）",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        String normalizedHttp = rawUrl.isEmpty() ? "" : RemoteMcpConfig.normalizeRelayHttpBase(rawUrl);
+        if (!normalizedHttp.equals(rawUrl)) {
+            etRelayUrl.setText(normalizedHttp);
+        }
+        config.setCustomRelayUrl(normalizedHttp);
+        config.setCustomRelaySecret(rawSecret);
+        config.setRelayMode(RemoteMcpConfig.RELAY_MODE_CUSTOM);
+        lastHealthCheckText = "";
+        lastHealthCheckColorRes = R.color.text_secondary;
+        refreshRelayModeUi();
+
+        if (RemoteMcpStatus.isRunning()) {
+            if (RemoteMcpStatus.getState() == RemoteMcpStatus.STATE_PAIRED) {
+                Toast.makeText(this, "自定义转发配置已保存，当前会话断开后生效", Toast.LENGTH_SHORT).show();
+            } else {
+                RemoteMcpService.requestReconnectRelay(this);
+                Toast.makeText(this,
+                        normalizedHttp.isEmpty() ? "已清空自定义地址（当前仅局域网直连）" : "已保存并重连自定义转发",
+                        Toast.LENGTH_SHORT).show();
+            }
+        } else {
+            Toast.makeText(this, "自定义转发配置已保存", Toast.LENGTH_SHORT).show();
+        }
+        refreshUiState();
+    }
+
+    private void runHealthCheck(final String url, final String secret, final Button triggerBtn) {
+        if (url == null || url.trim().isEmpty()) {
+            Toast.makeText(this, "请先填写或导入转发服务器地址", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        triggerBtn.setEnabled(false);
+        lastHealthCheckText = "检测中：正在探测节点延迟与接入密钥…";
+        lastHealthCheckColorRes = R.color.text_secondary;
+        refreshUiState();
+
+        runBg(new Runnable() {
+            @Override
+            public void run() {
+                final RelayHealthChecker.CheckResult res = RelayHealthChecker.check(url, secret);
+                auditLog.info("relay-check", res.summary);
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing()) {
+                            return;
+                        }
+                        triggerBtn.setEnabled(true);
+                        lastHealthCheckText = "测连通结果：" + res.summary;
+                        if (res.reachable && res.secretOk) {
+                            lastHealthCheckColorRes = R.color.accent;
+                        } else if (res.reachable) {
+                            lastHealthCheckColorRes = R.color.status_warn;
+                        } else {
+                            lastHealthCheckColorRes = R.color.danger;
+                        }
+                        refreshUiState();
+                        Toast.makeText(RemoteMcpActivity.this, res.summary, Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        });
+    }
+
+    private void maybeAutoSyncOfficialConfig() {
+        if (autoSyncTried) {
+            return;
+        }
+        if (!OfficialRelaySync.shouldAutoSync(config, System.currentTimeMillis())) {
+            return;
+        }
+        autoSyncTried = true;
+        runBg(new Runnable() {
+            @Override
+            public void run() {
+                final OfficialRelaySync.SyncResult res = OfficialRelaySync.syncNow(config);
+                if (!res.ok) {
+                    return;
+                }
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing()) {
+                            return;
+                        }
+                        refreshRelayModeUi();
+                        if (res.changed) {
+                            auditLog.info("config", "已自动同步官方最新转发节点配置");
+                            if (config.isOfficialRelayMode()
+                                    && RemoteMcpStatus.isRunning()
+                                    && RemoteMcpStatus.getState() != RemoteMcpStatus.STATE_PAIRED) {
+                                RemoteMcpService.requestReconnectRelay(RemoteMcpActivity.this);
+                            }
+                        }
+                        refreshUiState();
+                    }
+                });
+            }
+        });
+    }
+
+    private void syncOfficialConfigManual() {
+        btnSyncOfficial.setEnabled(false);
+        btnSyncOfficial.setText("同步中…");
+        runBg(new Runnable() {
+            @Override
+            public void run() {
+                final OfficialRelaySync.SyncResult res = OfficialRelaySync.syncNow(config);
+                auditLog.info("config", "手动同步官方转发配置：" + res.message);
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing()) {
+                            return;
+                        }
+                        btnSyncOfficial.setEnabled(true);
+                        btnSyncOfficial.setText(R.string.remote_btn_sync_official);
+                        refreshRelayModeUi();
+                        if (res.ok && res.changed
+                                && config.isOfficialRelayMode()
+                                && RemoteMcpStatus.isRunning()
+                                && RemoteMcpStatus.getState() != RemoteMcpStatus.STATE_PAIRED) {
+                            RemoteMcpService.requestReconnectRelay(RemoteMcpActivity.this);
+                        }
+                        Toast.makeText(RemoteMcpActivity.this, res.message, Toast.LENGTH_LONG).show();
+                        refreshUiState();
+                    }
+                });
+            }
+        });
+    }
+
     private void showFirstStartConfirmDialog() {
         new AlertDialog.Builder(this)
                 .setTitle(R.string.remote_confirm_title)
@@ -450,11 +821,11 @@ public final class RemoteMcpActivity extends AppCompatActivity {
                 .show();
     }
 
-    private void saveRelayFieldsQuietly() {
+    private void saveCustomRelayFieldsQuietly() {
         String url = etRelayUrl.getText() == null ? "" : etRelayUrl.getText().toString().trim();
         String secret = etRelaySecret.getText() == null ? "" : etRelaySecret.getText().toString().trim();
-        config.setRelayUrl(url);
-        config.setRelaySecret(secret);
+        config.setCustomRelayUrl(url);
+        config.setCustomRelaySecret(secret);
     }
 
     private void refreshUiState() {
@@ -541,13 +912,18 @@ public final class RemoteMcpActivity extends AppCompatActivity {
         if (svc != null && !cfgUrl.isEmpty()) {
             RelayWsClient.Status rStatus = svc.getRelayStatus();
             String rDetail = svc.getRelayStatusDetail();
-            tvRelayStatus.setText("转发状态：" + rDetail);
+            String line = "转发状态（" + config.getRelayModeLabel() + "）：" + rDetail;
+            if (!lastHealthCheckText.isEmpty()) {
+                line = line + "\n" + lastHealthCheckText;
+            }
+            tvRelayStatus.setText(line);
+            tvRelayStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
             tvRelayBadge.setVisibility(View.VISIBLE);
             if (rStatus == RelayWsClient.Status.CONNECTED_WAITING
                     || rStatus == RelayWsClient.Status.CONNECTED_PAIRED) {
                 tvRelayBadge.setBackgroundResource(R.drawable.bg_pill_ok);
                 tvRelayBadge.setTextColor(ContextCompat.getColor(this, R.color.text_primary));
-                tvRelayBadge.setText("转发在线");
+                tvRelayBadge.setText(config.isOfficialRelayMode() ? "官方转发在线" : "转发在线");
             } else if (rStatus == RelayWsClient.Status.CONNECTING
                     || rStatus == RelayWsClient.Status.RECONNECTING) {
                 tvRelayBadge.setBackgroundResource(R.drawable.bg_pill_warn);
@@ -558,12 +934,23 @@ public final class RemoteMcpActivity extends AppCompatActivity {
                 tvRelayBadge.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
                 tvRelayBadge.setText("转发离线");
             }
+        } else if (!lastHealthCheckText.isEmpty()) {
+            tvRelayBadge.setVisibility(View.GONE);
+            tvRelayStatus.setText(lastHealthCheckText);
+            tvRelayStatus.setTextColor(ContextCompat.getColor(this, lastHealthCheckColorRes));
         } else if (!cfgUrl.isEmpty()) {
             tvRelayBadge.setVisibility(View.GONE);
-            tvRelayStatus.setText("已配置转发：" + RemoteMcpConfig.normalizeRelayWsUrl(cfgUrl) + "（开启服务后自动连接）");
+            tvRelayStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
+            tvRelayStatus.setText("已就绪（" + config.getRelayModeLabel() + "）："
+                    + RemoteMcpConfig.normalizeRelayHttpBase(cfgUrl) + " · 开启服务后自动连接");
+        } else if (config.isCustomRelayMode()) {
+            tvRelayBadge.setVisibility(View.GONE);
+            tvRelayStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
+            tvRelayStatus.setText("自定义转发地址为空，可点击「手机扫码填写」或「剪贴板导入」");
         } else {
             tvRelayBadge.setVisibility(View.GONE);
-            tvRelayStatus.setText("未配置公网转发地址，当前仅启用局域网/USB 直连模式");
+            tvRelayStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
+            tvRelayStatus.setText("当前为仅局域网 / USB 直连模式，不连接公网转发");
         }
 
         // 局域网与 USB 转发地址
@@ -655,7 +1042,7 @@ public final class RemoteMcpActivity extends AppCompatActivity {
             @Override
             public void run() {
                 try {
-                    final Bitmap bmp = encodeQrBitmap(content, 320);
+                    final Bitmap bmp = QrBitmapEncoder.encode(content, 320);
                     mainHandler.post(new Runnable() {
                         @Override
                         public void run() {
@@ -679,12 +1066,12 @@ public final class RemoteMcpActivity extends AppCompatActivity {
     }
 
     private void updateTtlButtons(int activeMinutes) {
-        styleTtlButton(btnTtl15, activeMinutes == 15);
-        styleTtlButton(btnTtl30, activeMinutes == 30);
-        styleTtlButton(btnTtl60, activeMinutes == 60);
+        styleSegmentButton(btnTtl15, activeMinutes == 15);
+        styleSegmentButton(btnTtl30, activeMinutes == 30);
+        styleSegmentButton(btnTtl60, activeMinutes == 60);
     }
 
-    private void styleTtlButton(Button btn, boolean active) {
+    private void styleSegmentButton(Button btn, boolean active) {
         if (active) {
             btn.setBackgroundResource(R.drawable.bg_btn_accent);
             btn.setTextColor(ContextCompat.getColor(this, R.color.bg));
@@ -742,26 +1129,5 @@ public final class RemoteMcpActivity extends AppCompatActivity {
         long remMs = Math.max(0L, expiresAtMs - System.currentTimeMillis());
         long totalSec = (remMs + 999L) / 1000L;
         return String.format(Locale.US, "%02d:%02d", totalSec / 60L, totalSec % 60L);
-    }
-
-    private static Bitmap encodeQrBitmap(String content, int sizePx) throws Exception {
-        int size = Math.max(200, sizePx);
-        Map<EncodeHintType, Object> hints = new EnumMap<>(EncodeHintType.class);
-        hints.put(EncodeHintType.CHARACTER_SET, "UTF-8");
-        hints.put(EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.M);
-        hints.put(EncodeHintType.MARGIN, 1);
-        BitMatrix matrix = new QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, size, size, hints);
-        int w = matrix.getWidth();
-        int h = matrix.getHeight();
-        int[] pixels = new int[w * h];
-        for (int y = 0; y < h; y++) {
-            int offset = y * w;
-            for (int x = 0; x < w; x++) {
-                pixels[offset + x] = matrix.get(x, y) ? Color.BLACK : Color.WHITE;
-            }
-        }
-        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        bmp.setPixels(pixels, 0, w, 0, 0, w, h);
-        return bmp;
     }
 }

@@ -37,14 +37,35 @@
     <string name="remote_confirm_ok">确认开启</string>
     <string name="remote_confirm_cancel">取消</string>
 
-    <!-- 左栏：自定义转发与局域网 -->
-    <string name="remote_card_network_title">公网自定义转发 &amp; 局域网直连</string>
-    <string name="remote_relay_url_label">自定义转发服务器地址（留空则仅局域网直连）</string>
+    <!-- 左栏：公网转发模式与局域网 -->
+    <string name="remote_card_network_title">网络连接与公网转发</string>
+    <string name="remote_mode_official">官方免费</string>
+    <string name="remote_mode_lan">仅局域网</string>
+    <string name="remote_mode_custom">自定义</string>
+    <string name="remote_official_title">已启用官方免费公益转发（免填地址与密钥）</string>
+    <string name="remote_btn_test_relay">测连通</string>
+    <string name="remote_btn_sync_official">同步官方配置</string>
+    <string name="remote_lan_only_desc">仅启用局域网 / USB 端口直连，不连接公网转发（已存自定义配置会保留）。</string>
+    <string name="remote_btn_qr_config">手机扫码填写</string>
+    <string name="remote_btn_paste_config">剪贴板导入</string>
+    <string name="remote_relay_url_label">自定义转发服务器地址</string>
     <string name="remote_relay_url_hint">例如：https://relay.your-domain.com 或 http://192.168.1.10:18754</string>
     <string name="remote_relay_secret_label">可选接入密钥（X-Relay-Secret）</string>
     <string name="remote_relay_secret_hint">未设置服务端密钥时留空</string>
-    <string name="remote_btn_save_relay">保存并重连转发</string>
+    <string name="remote_btn_show_secret">显示</string>
+    <string name="remote_btn_hide_secret">隐藏</string>
+    <string name="remote_btn_save_relay">保存并重连</string>
     <string name="remote_lan_title">局域网 / USB 转发直连</string>
+
+    <!-- 手机扫码填写自定义转发弹窗 -->
+    <string name="remote_qr_cfg_title">手机扫码填写自定义转发</string>
+    <string name="remote_qr_cfg_subtitle">免车机触屏打字 · 支持整段粘贴 jimu-relay://、mcp_config.json、.env 或「地址|密钥」</string>
+    <string name="remote_qr_cfg_starting">正在启动临时局域网配置页…</string>
+    <string name="remote_qr_cfg_wait_ip">等待局域网 / 热点地址…</string>
+    <string name="remote_qr_cfg_steps">1. 手机与车机连同一 Wi-Fi；若车机当前走 4G，点下方「开启车机热点」后让手机连热点。\n2. 手机浏览器扫码打开配置页，粘贴转发地址/密钥并点「写入车机配置」。\n3. 写入成功后弹窗自动关闭，临时服务与由弹窗开启的热点会立即自动回收。</string>
+    <string name="remote_qr_cfg_btn_hotspot">开启车机热点</string>
+    <string name="remote_qr_cfg_btn_hotspot_on">刷新热点二维码</string>
+    <string name="remote_qr_cfg_btn_close">关闭</string>
 
     <!-- 右栏：系统能力一键准备 -->
     <string name="remote_card_caps_title">车机底层调试能力（一键就绪）</string>

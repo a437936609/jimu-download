@@ -13,9 +13,9 @@ android {
         // 对齐 753 车机 API 27/28
         minSdk 27
         targetSdk 28
-        // 1.2.0：首页远程 MCP 调试与动态探测 + 全量车机座舱 UI 重构
-        versionCode 21
-        versionName "1.2.0"
+        // 1.2.1：远程 MCP 转发配置大幅简化（三档模式一键切换、内置官方免费转发、手机扫码填写、剪贴板导入与测连通）
+        versionCode 22
+        versionName "1.2.1"
     }
 
     // AOSP test platform 密钥；AGP 只出 v2，assemble 后由 resign-platform.ps1 补干净 v1+v2

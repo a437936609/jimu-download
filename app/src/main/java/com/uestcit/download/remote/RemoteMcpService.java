@@ -326,8 +326,15 @@ public final class RemoteMcpService extends Service {
         if (sessionManager.getState() == PairingSessionManager.State.PAIRED) {
             return;
         }
+        final String modeLabel = config.getRelayModeLabel();
         final String url = config.getRelayUrl();
         final String secret = config.getRelaySecret();
+        if (url.isEmpty()) {
+            SHARED_AUDIT_LOG.info("relay", "转发模式=" + modeLabel + "，不建立公网转发连接");
+        } else {
+            SHARED_AUDIT_LOG.info("relay", "转发模式=" + modeLabel + "，目标="
+                    + RemoteMcpConfig.normalizeRelayHttpBase(url));
+        }
         bgExecutor.execute(new Runnable() {
             @Override
             public void run() {

@@ -15,7 +15,7 @@ import java.lang.reflect.Method;
  * 不写 {@code setWifiApConfiguration}，避免改动原车 SSID/密码。
  * AdaptAPI {@code WifiAp} 无开关方法，不能用来启停 SoftAp。
  */
-final class SoftApController {
+public final class SoftApController {
 
     private static final String TAG = "SoftApController";
 
@@ -24,13 +24,13 @@ final class SoftApController {
 
     private final WifiManager wifiManager;
 
-    SoftApController(Context context) {
+    public SoftApController(Context context) {
         wifiManager = (WifiManager) context.getApplicationContext()
                 .getSystemService(Context.WIFI_SERVICE);
     }
 
     /** 当前 SoftAp 是否已启用。 */
-    boolean isApEnabled() {
+    public boolean isApEnabled() {
         if (wifiManager == null) {
             return false;
         }
@@ -53,7 +53,7 @@ final class SoftApController {
     }
 
     /** 读取当前热点配置（只读展示用）；失败返回 null。 */
-    WifiConfiguration getApConfiguration() {
+    public WifiConfiguration getApConfiguration() {
         if (wifiManager == null) {
             return null;
         }
@@ -75,7 +75,7 @@ final class SoftApController {
      *
      * @return 反射调用是否成功
      */
-    boolean setApEnabled(boolean enabled) {
+    public boolean setApEnabled(boolean enabled) {
         if (wifiManager == null) {
             return false;
         }
@@ -112,7 +112,7 @@ final class SoftApController {
     }
 
     /** 配置里可读的 SSID（去掉引号）；无则返回「未知」。 */
-    static String displaySsid(WifiConfiguration conf) {
+    public static String displaySsid(WifiConfiguration conf) {
         if (conf == null || conf.SSID == null || conf.SSID.isEmpty()) {
             return "未知";
         }
@@ -122,7 +122,7 @@ final class SoftApController {
     /**
      * 配置里可读的热点密码（去掉引号）；读不到返回空串，由 UI 提示去系统设置查看。
      */
-    static String displayPassword(WifiConfiguration conf) {
+    public static String displayPassword(WifiConfiguration conf) {
         if (conf == null || conf.preSharedKey == null || conf.preSharedKey.isEmpty()) {
             return "";
         }
