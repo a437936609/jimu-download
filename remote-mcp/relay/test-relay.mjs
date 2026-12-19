@@ -169,7 +169,7 @@ test('GET /health returns clean status without leaking sensitive fields', async 
     assert.ok(res.json.uptimeSec >= 0);
     assert.deepEqual(
       Object.keys(res.json).sort(),
-      ['maxSessions', 'ok', 'paired', 'sessions', 'uptimeSec', 'waiting']
+      ['maxSessions', 'ok', 'paired', 'sessions', 'transports', 'uptimeSec', 'waiting']
     );
     assert.equal(res.headers['cache-control'], 'no-store');
 
@@ -974,6 +974,170 @@ test('Expired session sweep sends session_expired, closes WS, and invalidates se
     const health = await httpRequest({ port, path: '/health' });
     assert.equal(health.json.waiting, 0);
     assert.equal(health.json.paired, 0);
+  } finally {
+    await relay.close();
+  }
+});
+
+// ============================================================================
+// 11. Pure HTTPS long-polling transport end-to-end (CDN / no-WSS compatible)
+// ============================================================================
+test('HTTP long-polling device transport supports register, refresh, extend, pair, RPC, and disconnect', async () => {
+  const SECRET = 'https-only-secret-01';
+  const relay = createRelayServer({
+    host: '127.0.0.1',
+    port: 0,
+    accessSecret: SECRET,
+    quiet: true,
+  });
+  const { port } = await relay.listen();
+  try {
+    // /health advertises both ws and http transports
+    const health0 = await httpRequest({ port, path: '/health' });
+    assert.equal(health0.status, 200);
+    assert.deepEqual(health0.json.transports, ['ws', 'http']);
+
+    // Missing/wrong secret rejected with 401
+    const regFail = await httpRequest({
+      port,
+      method: 'POST',
+      path: '/api/device/register',
+      body: { pairCode: 'HTTP-1234', ttlSec: 600 },
+    });
+    assert.equal(regFail.status, 401);
+
+    // Register via pure HTTP
+    const reg = await httpRequest({
+      port,
+      method: 'POST',
+      path: '/api/device/register',
+      headers: { 'X-Relay-Secret': SECRET },
+      body: { pairCode: 'HTTP-1234', ttlSec: 600, deviceMeta: { model: 'Lynkco-05' } },
+    });
+    assert.equal(reg.status, 200);
+    assert.equal(reg.json.ok, true);
+    assert.ok(reg.json.sessionId);
+    assert.ok(reg.json.deviceToken);
+    const { sessionId, deviceToken } = reg.json;
+    const devHeaders = { Authorization: `Bearer ${deviceToken}` };
+
+    // Refresh pair code + extend TTL
+    const ref = await httpRequest({
+      port,
+      method: 'POST',
+      path: '/api/device/refresh',
+      headers: devHeaders,
+      body: { sessionId, pairCode: 'HTTP-5678', ttlSec: 900 },
+    });
+    assert.equal(ref.status, 200);
+
+    const ext = await httpRequest({
+      port,
+      method: 'POST',
+      path: '/api/device/extend',
+      headers: devHeaders,
+      body: { sessionId, ttlSec: 300 },
+    });
+    assert.equal(ext.status, 200);
+    assert.ok(ext.json.expiresAt >= ref.json.expiresAt);
+
+    // Start long-poll BEFORE PC claims pair code; claim must wake poll immediately
+    const pollPairPromise = httpRequest({
+      port,
+      method: 'POST',
+      path: '/api/device/poll',
+      headers: devHeaders,
+      body: { sessionId, waitMs: 5000 },
+    });
+
+    await new Promise((r) => setTimeout(r, 40));
+    const claim = await httpRequest({
+      port,
+      method: 'POST',
+      path: '/api/pair/claim',
+      headers: { 'X-Relay-Secret': SECRET },
+      body: { pairCode: 'HTTP-5678', clientName: 'CDN-PC' },
+    });
+    assert.equal(claim.status, 200);
+    assert.equal(claim.json.sessionId, sessionId);
+    const pcHeaders = { Authorization: `Bearer ${claim.json.sessionToken}` };
+
+    const pollPairRes = await pollPairPromise;
+    assert.equal(pollPairRes.status, 200);
+    assert.equal(pollPairRes.json.events.length, 1);
+    assert.equal(pollPairRes.json.events[0].type, 'peer_paired');
+    assert.equal(pollPairRes.json.events[0].clientName, 'CDN-PC');
+
+    // PC sends RPC -> device receives via poll -> device posts reply -> PC receives result
+    const pollRpcPromise = httpRequest({
+      port,
+      method: 'POST',
+      path: '/api/device/poll',
+      headers: devHeaders,
+      body: { sessionId, waitMs: 5000 },
+    });
+
+    await new Promise((r) => setTimeout(r, 30));
+    const pcRpcPromise = httpRequest({
+      port,
+      method: 'POST',
+      path: `/api/sessions/${sessionId}/rpc`,
+      headers: pcHeaders,
+      body: { method: 'device.info', params: { full: true }, timeoutMs: 5000 },
+    });
+
+    const pollRpcRes = await pollRpcPromise;
+    assert.equal(pollRpcRes.status, 200);
+    assert.equal(pollRpcRes.json.events.length, 1);
+    const rpcEvt = pollRpcRes.json.events[0];
+    assert.equal(rpcEvt.type, 'rpc_request');
+    assert.equal(rpcEvt.method, 'device.info');
+
+    const replyRes = await httpRequest({
+      port,
+      method: 'POST',
+      path: '/api/device/reply',
+      headers: devHeaders,
+      body: { sessionId, reqId: rpcEvt.reqId, ok: true, result: { model: 'Lynkco-05', transport: 'http' } },
+    });
+    assert.equal(replyRes.status, 200);
+
+    const pcRpcRes = await pcRpcPromise;
+    assert.equal(pcRpcRes.status, 200);
+    assert.equal(pcRpcRes.json.ok, true);
+    assert.equal(pcRpcRes.json.result.transport, 'http');
+
+    // PC disconnects -> parked device poll receives peer_disconnected & session gone
+    const pollDiscPromise = httpRequest({
+      port,
+      method: 'POST',
+      path: '/api/device/poll',
+      headers: devHeaders,
+      body: { sessionId, waitMs: 5000 },
+    });
+    await new Promise((r) => setTimeout(r, 30));
+    const disc = await httpRequest({
+      port,
+      method: 'POST',
+      path: `/api/sessions/${sessionId}/disconnect`,
+      headers: pcHeaders,
+      body: {},
+    });
+    assert.equal(disc.status, 200);
+
+    const pollDiscRes = await pollDiscPromise;
+    assert.equal(pollDiscRes.status, 200);
+    assert.equal(pollDiscRes.json.events[0].type, 'peer_disconnected');
+
+    // Subsequent poll returns 410 session_gone
+    const afterPoll = await httpRequest({
+      port,
+      method: 'POST',
+      path: '/api/device/poll',
+      headers: devHeaders,
+      body: { sessionId, waitMs: 0 },
+    });
+    assert.equal(afterPoll.status, 410);
   } finally {
     await relay.close();
   }
