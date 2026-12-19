@@ -2180,14 +2180,18 @@ def main(argv: Optional[list[str]] = None) -> int:
         sys.stdout.buffer.flush()
         return 1 if result.get("isError") else 0
 
-    # 标准 MCP stdio 模式
-    if ns.state_file:
-        client.load_state_file(ns.state_file)
+    # 标准 MCP stdio 模式：默认持久化会话到 ~/.jimu-car-remote/session.json，防止进程重启丢失
+    stdio_state_file = (
+        ns.state_file
+        or os.environ.get("CAR_STATE_FILE")
+        or str(Path.home() / ".jimu-car-remote" / "session.json")
+    )
+    client.set_state_file(stdio_state_file)
+    client.load_state_file(stdio_state_file)
     try:
         return server.serve_stdio()
     finally:
-        if ns.state_file:
-            client.save_state_file(ns.state_file)
+        client.save_state_file(stdio_state_file)
 
 
 if __name__ == "__main__":

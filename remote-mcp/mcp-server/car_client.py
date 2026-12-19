@@ -297,6 +297,7 @@ class CarClient:
         self.insecure_tls: bool = env_insecure if insecure_tls is None else insecure_tls
 
         self._session: Optional[CarSession] = None
+        self._state_path: Optional[Path] = None
         # 构建禁用系统代理的 opener（避免本机 127.0.0.1 / 局域网被系统代理劫持）
         self._ssl_ctx: Optional[ssl.SSLContext] = None
         if self.insecure_tls:
@@ -313,8 +314,16 @@ class CarClient:
     def is_connected(self) -> bool:
         return self._session is not None
 
+    def set_state_file(self, path: str | Path | None) -> None:
+        self._state_path = Path(path) if path else None
+
+    def _auto_save_state(self) -> None:
+        if self._state_path is not None:
+            self.save_state_file(self._state_path)
+
     def clear_session(self) -> None:
         self._session = None
+        self._auto_save_state()
 
     def load_state_file(self, path: str | Path) -> bool:
         p = Path(path)
@@ -323,10 +332,9 @@ class CarClient:
         try:
             data = json.loads(p.read_text(encoding="utf-8"))
             if isinstance(data, dict) and data.get("session_token"):
-                sess = CarSession.from_state_dict(data)
-                if not sess.is_expired_locally():
-                    self._session = sess
-                    return True
+                # 不在本地凭旧 expires_at_ms 提前丢弃会话：车机端可能已续期，以远端 401/410 为准
+                self._session = CarSession.from_state_dict(data)
+                return True
         except Exception as exc:
             print(f"[car_client] 读取 state-file 失败，已忽略: {exc}", file=sys.stderr)
         return False
@@ -616,6 +624,7 @@ class CarClient:
                 device_meta=dict(payload.get("deviceMeta") or {}),
             )
             self._session = session
+            self._auto_save_state()
             return session
 
         err_code, err_msg = self._extract_error_message(payload, f"HTTP {status}")
@@ -694,6 +703,7 @@ class CarClient:
             remote_note = f"通知远端断开时遇到网络异常 ({exc.message})，本地会话已强制清理。"
         finally:
             self._session = None
+            self._auto_save_state()
 
         return {
             "ok": True,
@@ -743,6 +753,7 @@ class CarClient:
 
         if status in (401, 410):
             self._session = None
+            self._auto_save_state()
             _, err_msg = self._extract_error_message(payload, f"HTTP {status}")
             raise CarSessionExpiredError(
                 f"车机会话已失效或已断开 (HTTP {status}: {err_msg})。本地会话已清理，请获取新配对码重新调用 car_pair。",
@@ -769,8 +780,9 @@ class CarClient:
             )
 
         new_expires_ms = _normalize_expires_ms(payload.get("expiresAt"))
-        if new_expires_ms > 0:
+        if new_expires_ms > 0 and abs(new_expires_ms - sess.expires_at_ms) >= 1000:
             sess.expires_at_ms = new_expires_ms
+            self._auto_save_state()
 
         if payload.get("ok") is False:
             err_code, err_msg = self._extract_error_message(payload, f"RPC {method} failed")
