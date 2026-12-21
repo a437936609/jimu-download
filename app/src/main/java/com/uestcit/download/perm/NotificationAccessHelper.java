@@ -4,6 +4,7 @@ import android.app.NotificationManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
@@ -17,6 +18,7 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -35,12 +37,28 @@ import java.util.Set;
  * importance），不能只调 {@link NotificationManager} 客户端反射：820A 等 OEM 的
  * framework 客户端未暴露 {@code set/areNotificationsEnabledForPackage}，反射失败后
  * 若仅写 AppOps，开关显示已关但高德等仍可发通知。
+ * <p>
+ * 枚举 NLS 组件时兼容第三方非标准声明（如 HY {@code exported=false}、默认
+ * {@code enabled=false}）：以 {@link PackageManager#getPackageInfo} +
+ * {@code BIND_NOTIFICATION_LISTENER_SERVICE} 为主，intent 查询仅作补充；不得只靠
+ * {@code queryIntentServices}（跨包解析不到非 exported 服务）。
  */
 public final class NotificationAccessHelper {
 
     /** {@link android.service.notification.NotificationListenerService} 的 action。 */
     private static final String ACTION_NLS =
             "android.service.notification.NotificationListenerService";
+
+    /** NLS 绑定权限；Manifest 以此声明即可被枚举，不依赖 exported。 */
+    private static final String BIND_NLS =
+            "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE";
+
+    /**
+     * 含禁用组件（与 {@link BootAutoStartHelper} 一致；
+     * {@code MATCH_DISABLED_COMPONENTS} 同值）。
+     */
+    private static final int LISTENER_QUERY_FLAGS =
+            PackageManager.GET_SERVICES | PackageManager.GET_DISABLED_COMPONENTS;
 
     /** Secure 键名（平台 @hide；仅作 NMS API 不可用时的只读兜底）。 */
     private static final String KEY_ENABLED_NLS = "enabled_notification_listeners";
@@ -105,7 +123,7 @@ public final class NotificationAccessHelper {
         }
         List<ComponentName> components = listListenerComponents(packageName);
         if (components.isEmpty()) {
-            return "失败: 无 NotificationListenerService";
+            return "失败: 该包未声明通知监听服务（无 BIND_NOTIFICATION_LISTENER_SERVICE）";
         }
         StringBuilder errors = new StringBuilder();
         int invoked = 0;
@@ -503,31 +521,59 @@ public final class NotificationAccessHelper {
         return 0;
     }
 
+    /**
+     * 枚举包内可授权的 NLS 组件。
+     * <p>
+     * 主路径按 {@link #BIND_NLS} 扫 {@link PackageInfo#services}（兼容
+     * {@code exported=false} / 默认 disabled）；再合并标准 action 的
+     * {@code queryIntentServices} 结果并去重。
+     */
     private List<ComponentName> listListenerComponents(String packageName) {
         if (TextUtils.isEmpty(packageName)) {
             return Collections.emptyList();
         }
         PackageManager pm = context.getPackageManager();
-        Intent intent = new Intent(ACTION_NLS);
-        intent.setPackage(packageName);
-        List<ResolveInfo> resolved;
+        LinkedHashSet<ComponentName> out = new LinkedHashSet<>();
+
         try {
-            resolved = pm.queryIntentServices(intent, PackageManager.GET_SERVICES);
-        } catch (Exception e) {
-            return Collections.emptyList();
-        }
-        if (resolved == null || resolved.isEmpty()) {
-            return Collections.emptyList();
-        }
-        List<ComponentName> out = new ArrayList<>();
-        for (ResolveInfo ri : resolved) {
-            ServiceInfo si = ri.serviceInfo;
-            if (si == null || !packageName.equals(si.packageName)) {
-                continue;
+            PackageInfo pi = pm.getPackageInfo(packageName, LISTENER_QUERY_FLAGS);
+            if (pi != null && pi.services != null) {
+                for (ServiceInfo si : pi.services) {
+                    if (si == null || !packageName.equals(si.packageName)) {
+                        continue;
+                    }
+                    if (BIND_NLS.equals(si.permission)) {
+                        out.add(new ComponentName(si.packageName, si.name));
+                    }
+                }
             }
-            out.add(new ComponentName(si.packageName, si.name));
+        } catch (PackageManager.NameNotFoundException e) {
+            return Collections.emptyList();
+        } catch (Exception ignored) {
+            // 继续 intent 补充
         }
-        return out;
+
+        try {
+            Intent intent = new Intent(ACTION_NLS);
+            intent.setPackage(packageName);
+            List<ResolveInfo> resolved = pm.queryIntentServices(intent, LISTENER_QUERY_FLAGS);
+            if (resolved != null) {
+                for (ResolveInfo ri : resolved) {
+                    ServiceInfo si = ri.serviceInfo;
+                    if (si == null || !packageName.equals(si.packageName)) {
+                        continue;
+                    }
+                    out.add(new ComponentName(si.packageName, si.name));
+                }
+            }
+        } catch (Exception ignored) {
+            // ignore
+        }
+
+        if (out.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return new ArrayList<>(out);
     }
 
     /** 仅 NMS API 均不可用时的只读兜底；不得再据此 putString 假装已授权。 */

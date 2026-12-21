@@ -24,3 +24,4 @@ remote-mcp/**/node_modules/
 remote-mcp/**/.env
 remote-mcp/**/__pycache__/
 remote-mcp/**/*.pyc
+remote-mcp/**/_tmp*

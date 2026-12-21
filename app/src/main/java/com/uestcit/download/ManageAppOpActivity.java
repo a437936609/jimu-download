@@ -195,7 +195,7 @@ public final class ManageAppOpActivity extends AppCompatActivity {
             if (changed) {
                 neverAsk.clear(targetPackage, kind.permission);
             }
-            Toast.makeText(this, result, Toast.LENGTH_SHORT).show();
+            showOpResultToast(result);
         } else {
             String result = ops.setAllowed(targetPackage, kind, false);
             changed = !ops.isAllowed(targetPackage, kind);
@@ -204,7 +204,7 @@ public final class ManageAppOpActivity extends AppCompatActivity {
             } else if (changed) {
                 neverAsk.clear(targetPackage, kind.permission);
             }
-            Toast.makeText(this, result, Toast.LENGTH_SHORT).show();
+            showOpResultToast(result);
         }
         setResult(allow && changed ? RESULT_OK : RESULT_CANCELED);
         finish();
@@ -219,8 +219,22 @@ public final class ManageAppOpActivity extends AppCompatActivity {
         if (ops.isAllowed(targetPackage, kind) == allow) {
             neverAsk.clear(targetPackage, kind.permission);
         }
-        Toast.makeText(this, result, Toast.LENGTH_SHORT).show();
+        showOpResultToast(result);
         bindSingle(targetPackage);
+    }
+
+    /**
+     * 展示授权结果；通知使用权确无组件时用长 Toast，避免截断成
+     * 「失败: 无 NotificationListenerSe…」。
+     */
+    private void showOpResultToast(String result) {
+        if (TextUtils.isEmpty(result)) {
+            return;
+        }
+        boolean nlsMissing = kind == SpecialAppOps.NOTIFICATION_LISTENER
+                && result.startsWith("失败: 该包未声明通知监听服务");
+        int duration = nlsMissing ? Toast.LENGTH_LONG : Toast.LENGTH_SHORT;
+        Toast.makeText(this, result, duration).show();
     }
 
     private void refreshList() {
@@ -277,7 +291,7 @@ public final class ManageAppOpActivity extends AppCompatActivity {
                 if (ops.isAllowed(e.packageName, kind) == isChecked) {
                     neverAsk.clear(e.packageName, kind.permission);
                 }
-                Toast.makeText(ManageAppOpActivity.this, msg, Toast.LENGTH_SHORT).show();
+                showOpResultToast(msg);
                 refreshList();
             });
             return v;

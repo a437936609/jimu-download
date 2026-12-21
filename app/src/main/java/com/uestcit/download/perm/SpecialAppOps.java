@@ -345,7 +345,9 @@ public final class SpecialAppOps {
         try {
             int flags = PackageManager.GET_PERMISSIONS;
             if (kind.backend == BACKEND_NOTIFICATION_LISTENER) {
-                flags |= PackageManager.GET_SERVICES;
+                // 与 NotificationAccessHelper 一致：含默认 disabled 的 NLS
+                flags |= PackageManager.GET_SERVICES
+                        | PackageManager.GET_DISABLED_COMPONENTS;
             }
             // 开机自启：shouldShow 内部 queryBroadcastReceivers，无需额外 flags
             pkgs = pm.getInstalledPackages(flags);
