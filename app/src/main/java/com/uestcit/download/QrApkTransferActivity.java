@@ -15,9 +15,6 @@ import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
 
-import com.ecarx.xui.adaptapi.FunctionStatus;
-import com.ecarx.xui.adaptapi.wifiap.WifiAp;
-
 import java.io.File;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -113,15 +110,18 @@ public class QrApkTransferActivity extends AppCompatActivity {
         enableHotspotIfNeeded();
     }
 
-    /** AdaptAPI：能力探测（开热点仍走 SoftApController）。 */
+    /** AdaptAPI：能力探测（纯反射解耦，开热点仍走 SoftApController）。 */
     private void probeAdaptApi() {
         try {
-            WifiAp wifiAp = WifiAp.create(this);
+            Class<?> cls = Class.forName("com.ecarx.xui.adaptapi.wifiap.WifiAp");
+            java.lang.reflect.Method create = cls.getMethod("create", Context.class);
+            Object wifiAp = create.invoke(null, this);
             if (wifiAp == null) {
                 appendLog("AdaptAPI WifiAp=null");
                 return;
             }
-            FunctionStatus st = wifiAp.isWifiAPSupported();
+            java.lang.reflect.Method isSupported = cls.getMethod("isWifiAPSupported");
+            Object st = isSupported.invoke(wifiAp);
             appendLog("WifiAp.isWifiAPSupported=" + st);
         } catch (Throwable t) {
             appendLog("AdaptAPI 不可用: " + t.getClass().getSimpleName());

@@ -69,8 +69,6 @@ dependencies {
     implementation "com.squareup.okhttp3:okhttp:4.12.0"
     // API 28 隐藏 API 安全反射兜底
     implementation "org.lsposed.hiddenapibypass:hiddenapibypass:4.3"
-    // AdaptAPI：热点能力/客户端与动态车机探测；运行时走车机 classpath，勿 implementation
-    compileOnly files("${rootProject.projectDir}/libs/ecarx.adapterapi.jar")
 
     testImplementation "junit:junit:4.13.2"
 }

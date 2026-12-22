@@ -2043,7 +2043,7 @@ public class DynamicProbeEngine {
                 return cachedCatalog;
             }
             requireContext();
-            String json;
+            String json = null;
             try (InputStream in = context.getAssets().open(CATALOG_ASSET_NAME);
                  BufferedReader br = new BufferedReader(
                          new InputStreamReader(in, StandardCharsets.UTF_8))) {
@@ -2053,6 +2053,13 @@ public class DynamicProbeEngine {
                     sb.append(line).append('\n');
                 }
                 json = sb.toString();
+            } catch (Exception ex) {
+                // assets/invoke-catalog.json 缺失时优雅降级为空 Catalog，不阻断其它 RPC 与动态反射能力
+            }
+            if (json == null || json.trim().isEmpty()) {
+                cachedCatalog = new CatalogData("0.0.0", Collections.emptyList(),
+                        Collections.emptyMap(), Collections.emptyList(), Collections.emptyList());
+                return cachedCatalog;
             }
             JSONObject root = new JSONObject(json);
             String version = root.optString("version", "1.0.0");

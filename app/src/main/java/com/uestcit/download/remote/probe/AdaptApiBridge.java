@@ -2,37 +2,16 @@ package com.uestcit.download.remote.probe;
 
 import android.content.Context;
 
-import com.ecarx.xui.adaptapi.FunctionStatus;
-import com.ecarx.xui.adaptapi.audio.audiofx.Audio;
-import com.ecarx.xui.adaptapi.biometric.Biometric;
-import com.ecarx.xui.adaptapi.car.Car;
-import com.ecarx.xui.adaptapi.car.ICar;
-import com.ecarx.xui.adaptapi.car.base.ICarFunction;
-import com.ecarx.xui.adaptapi.device.Device;
-import com.ecarx.xui.adaptapi.diminteraction.DimInteraction;
-import com.ecarx.xui.adaptapi.dvr.Dvr;
-import com.ecarx.xui.adaptapi.evs.EVS;
-import com.ecarx.xui.adaptapi.input.Input;
-import com.ecarx.xui.adaptapi.lighting.LightingShow;
-import com.ecarx.xui.adaptapi.navigation.Navigation;
-import com.ecarx.xui.adaptapi.oncall.OnCall;
-import com.ecarx.xui.adaptapi.ota.OTA;
-import com.ecarx.xui.adaptapi.peripherals.Peripherals;
-import com.ecarx.xui.adaptapi.pms.Permission;
-import com.ecarx.xui.adaptapi.policy.Policy;
-import com.ecarx.xui.adaptapi.tbox.TBox;
-import com.ecarx.xui.adaptapi.tpms.TPMS;
-import com.ecarx.xui.adaptapi.uiinteraction.UiInteraction;
-import com.ecarx.xui.adaptapi.wifiap.WifiAp;
-import com.ecarx.xui.adaptapi.wpc.WPC;
-
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * 隔离的 AdaptAPI 类型安全桥接层（编译期依赖 {@code compileOnly libs/ecarx.adapterapi.jar}，
- * 运行时走车机 bootclasspath）。独立成类可确保在非车机 JVM 单测加载 {@link DynamicProbeEngine}
- * 时不会触发 {@code com.ecarx.*} 的类校验错误。
+ * 纯反射解耦的 AdaptAPI 桥接层：零编译期专有 Jar 依赖（无需 libs/ecarx.adapterapi.jar），
+ * 运行时动态绑定车机 bootclasspath 中的 AdaptAPI 实现。
+ * 在非车机环境或缺库设备上优雅降级为 null，不触发任何 NoClassDefFoundError。
  */
 final class AdaptApiBridge {
 
@@ -85,91 +64,27 @@ final class AdaptApiBridge {
     }
 
     /**
-     * 通过 20 个类型安全工厂创建 AdaptAPI 根对象；未命中或异常时返回 null 由调用方回落反射。
+     * 通过反射创建 AdaptAPI 根工厂对象（所有 AdaptAPI 均遵循 public static T create(Context)）。
      */
     static Object createTypedFactory(Context context, String factoryFqcnOrSimple,
                                      StringBuilder log) {
-        String key = factoryFqcnOrSimple == null ? "" : factoryFqcnOrSimple.trim();
-        String simple = key.contains(".") ? key.substring(key.lastIndexOf('.') + 1) : key;
+        String fqcn = resolveFactoryFqcn(factoryFqcnOrSimple);
+        if (context == null || fqcn == null) {
+            return null;
+        }
         Context app = context.getApplicationContext();
         try {
-            Object root;
-            switch (simple) {
-                case "Car":
-                    root = Car.create(app);
-                    break;
-                case "Device":
-                    root = Device.create(app);
-                    break;
-                case "Audio":
-                    root = Audio.create(app);
-                    break;
-                case "TBox":
-                    root = TBox.create(app);
-                    break;
-                case "OTA":
-                    root = OTA.create(app);
-                    break;
-                case "TPMS":
-                    root = TPMS.create(app);
-                    break;
-                case "Navigation":
-                    root = Navigation.create(app);
-                    break;
-                case "EVS":
-                    root = EVS.create(app);
-                    break;
-                case "Dvr":
-                    root = Dvr.create(app);
-                    break;
-                case "WifiAp":
-                    root = WifiAp.create(app);
-                    break;
-                case "Policy":
-                    root = Policy.create(app);
-                    break;
-                case "Biometric":
-                    root = Biometric.create(app);
-                    break;
-                case "DimInteraction":
-                    root = DimInteraction.create(app);
-                    break;
-                case "UiInteraction":
-                    root = UiInteraction.create(app);
-                    break;
-                case "OnCall":
-                    root = OnCall.create(app);
-                    break;
-                case "Input":
-                    root = Input.create(app);
-                    break;
-                case "LightingShow":
-                    root = LightingShow.create(app);
-                    break;
-                case "Peripherals":
-                    root = Peripherals.create(app);
-                    break;
-                case "WPC":
-                    root = WPC.create(app);
-                    break;
-                case "Permission":
-                    root = Permission.create(app);
-                    break;
-                default:
-                    if (log != null) {
-                        log.append("TypedFactories: unmapped ").append(simple)
-                                .append(", fallback to reflection\n");
-                    }
-                    return null;
-            }
+            Class<?> cls = Class.forName(fqcn);
+            Method create = cls.getMethod("create", Context.class);
+            Object root = create.invoke(null, app);
             if (log != null) {
-                log.append("TypedFactories.").append(simple).append(".create -> ")
+                log.append("AdaptApiBridge.create(").append(fqcn).append(") -> ")
                         .append(root == null ? "null" : root.getClass().getName()).append('\n');
             }
             return root;
         } catch (Throwable t) {
             if (log != null) {
-                log.append("TypedFactories.").append(simple).append(".create FAIL: ")
+                log.append("AdaptApiBridge.create(").append(fqcn).append(") FAIL: ")
                         .append(t.getClass().getSimpleName()).append(": ")
                         .append(t.getMessage()).append('\n');
             }
@@ -178,21 +93,16 @@ final class AdaptApiBridge {
     }
 
     /**
-     * 类型安全打开 {@link ICarFunction}。
+     * 通过反射打开 ICarFunction。
      */
     static Object openTypedCarFunction(Context context, StringBuilder log) {
         try {
-            ICar car = Car.create(context.getApplicationContext());
+            Object car = createTypedFactory(context, "Car", log);
             if (car == null) {
-                if (log != null) {
-                    log.append("Car.create -> null\n");
-                }
                 return null;
             }
-            if (log != null) {
-                log.append("Car.create -> ").append(car.getClass().getName()).append('\n');
-            }
-            ICarFunction fn = car.getICarFunction();
+            Method getFn = car.getClass().getMethod("getICarFunction");
+            Object fn = getFn.invoke(car);
             if (log != null) {
                 log.append("getICarFunction -> ")
                         .append(fn == null ? "null" : fn.getClass().getName()).append('\n');
@@ -213,60 +123,79 @@ final class AdaptApiBridge {
     }
 
     /**
-     * 类型安全注册 {@link ICarFunction.IFunctionValueWatcher}（供 {@link CallbackWatchManager} 使用）。
+     * 通过动态代理为 ICarFunction$IFunctionValueWatcher 注册监听器（纯反射，无编译期类绑定）。
      */
     static Object registerTypedWatcher(Object fnObj, int[] funcIds, FunctionEventSink sink,
                                        boolean[] outRegistered) {
-        if (!(fnObj instanceof ICarFunction)) {
+        if (fnObj == null) {
             return null;
         }
-        ICarFunction fn = (ICarFunction) fnObj;
-        ICarFunction.IFunctionValueWatcher watcher = new ICarFunction.IFunctionValueWatcher() {
-            @Override
-            public void onFunctionChanged(int funcId) {
-                sink.onEvent("onFunctionChanged", funcId, null, null);
+        try {
+            Class<?> watcherIface = Class.forName(
+                    "com.ecarx.xui.adaptapi.car.base.ICarFunction$IFunctionValueWatcher");
+            InvocationHandler handler = new InvocationHandler() {
+                @Override
+                public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+                    String name = method.getName();
+                    if ("onFunctionChanged".equals(name) && args != null && args.length >= 1) {
+                        sink.onEvent("onFunctionChanged", (Integer) args[0], null, null);
+                    } else if ("onFunctionValueChanged".equals(name) && args != null && args.length >= 3) {
+                        sink.onEvent("onFunctionValueChanged", (Integer) args[0], (Integer) args[1], args[2]);
+                    } else if ("onCustomizeFunctionValueChanged".equals(name) && args != null && args.length >= 3) {
+                        sink.onEvent("onCustomizeFunctionValueChanged", (Integer) args[0], (Integer) args[1], args[2]);
+                    } else if ("onSupportedFunctionStatusChanged".equals(name) && args != null && args.length >= 3) {
+                        Object st = args[2];
+                        sink.onEvent("onSupportedFunctionStatusChanged", (Integer) args[0], (Integer) args[1],
+                                st == null ? null : st.toString());
+                    } else if ("onSupportedFunctionValueChanged".equals(name) && args != null && args.length >= 2) {
+                        sink.onEvent("onSupportedFunctionValueChanged", (Integer) args[0], null, args[1]);
+                    } else if ("equals".equals(name)) {
+                        return proxy == (args != null && args.length > 0 ? args[0] : null);
+                    } else if ("hashCode".equals(name)) {
+                        return System.identityHashCode(proxy);
+                    } else if ("toString".equals(name)) {
+                        return "DynamicIFunctionValueWatcher@" + Integer.toHexString(System.identityHashCode(proxy));
+                    }
+                    return null;
+                }
+            };
+
+            Object watcher = Proxy.newProxyInstance(
+                    watcherIface.getClassLoader() != null ? watcherIface.getClassLoader() : fnObj.getClass().getClassLoader(),
+                    new Class<?>[]{watcherIface},
+                    handler);
+
+            Method regMethod;
+            Object regResult;
+            if (funcIds != null && funcIds.length > 0) {
+                regMethod = fnObj.getClass().getMethod("registerFunctionValueWatcher", int[].class, watcherIface);
+                regResult = regMethod.invoke(fnObj, funcIds, watcher);
+            } else {
+                regMethod = fnObj.getClass().getMethod("registerFunctionValueWatcher", watcherIface);
+                regResult = regMethod.invoke(fnObj, watcher);
             }
 
-            @Override
-            public void onFunctionValueChanged(int funcId, int zone, int value) {
-                sink.onEvent("onFunctionValueChanged", funcId, zone, value);
+            if (outRegistered != null && outRegistered.length > 0) {
+                outRegistered[0] = !(regResult instanceof Boolean) || (Boolean) regResult;
             }
-
-            @Override
-            public void onCustomizeFunctionValueChanged(int funcId, int zone, float value) {
-                sink.onEvent("onCustomizeFunctionValueChanged", funcId, zone, value);
-            }
-
-            @Override
-            public void onSupportedFunctionStatusChanged(int funcId, int zone,
-                                                         FunctionStatus status) {
-                sink.onEvent("onSupportedFunctionStatusChanged", funcId, zone,
-                        status == null ? null : status.name());
-            }
-
-            @Override
-            public void onSupportedFunctionValueChanged(int funcId, int[] values) {
-                sink.onEvent("onSupportedFunctionValueChanged", funcId, null, values);
-            }
-        };
-        boolean ok;
-        if (funcIds != null && funcIds.length > 0) {
-            ok = fn.registerFunctionValueWatcher(funcIds, watcher);
-        } else {
-            ok = fn.registerFunctionValueWatcher(watcher);
+            return watcher;
+        } catch (Throwable t) {
+            return null;
         }
-        if (outRegistered != null && outRegistered.length > 0) {
-            outRegistered[0] = ok;
-        }
-        return watcher;
     }
 
     static boolean unregisterTypedWatcher(Object fnObj, Object watcherObj) {
-        if (fnObj instanceof ICarFunction
-                && watcherObj instanceof ICarFunction.IFunctionValueWatcher) {
-            return ((ICarFunction) fnObj).unregisterFunctionValueWatcher(
-                    (ICarFunction.IFunctionValueWatcher) watcherObj);
+        if (fnObj == null || watcherObj == null) {
+            return false;
         }
-        return false;
+        try {
+            Class<?> watcherIface = Class.forName(
+                    "com.ecarx.xui.adaptapi.car.base.ICarFunction$IFunctionValueWatcher");
+            Method unregMethod = fnObj.getClass().getMethod("unregisterFunctionValueWatcher", watcherIface);
+            Object res = unregMethod.invoke(fnObj, watcherObj);
+            return !(res instanceof Boolean) || (Boolean) res;
+        } catch (Throwable t) {
+            return false;
+        }
     }
 }

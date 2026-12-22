@@ -146,7 +146,7 @@ npm start                 # 默认监听 18754，生产环境配 Nginx WSS 反�
 
 ### 1. 构建安卓 APK（Java 17 / Android SDK 34）
 
-编译依赖 `libs/ecarx.adapterapi.jar`（`compileOnly`，详见 [`libs/README.md`](libs/README.md)）：
+项目采用**纯 Java 反射与动态代理机制**对接车机系统能力，编译期**零专有二进制依赖**，无需任何厂商特定私有 JAR 包（详见 [`libs/README.md`](libs/README.md)）：
 
 ```powershell
 # 运行纯 Java 单元测试 + 构建 Debug APK
@@ -179,8 +179,12 @@ cd ../mcp-server && python test_mcp.py
 
 ---
 
-## 开源协议 (License)
+## 开源协议与第三方声明 (License & Notice)
 
 本项目采用 [GNU General Public License v3.0 (GPL-3.0)](LICENSE) 协议开源。
+
+有关本项目使用的第三方开源软件、依赖项与版权说明，请参阅：
+- [NOTICE](NOTICE)：第三方开源软件版权与归属声明
+- [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)：第三方组件开源许可证全文及详情
 
 > **免责与合规声明**：本软件仅供车机技术研究、个人学习交流与车主本人授权的开发调试使用。在遵守 GPL-3.0 协议条款的同时，严禁任何未经车主明确知情授权的越权访问、远程监控或商业转售行为。

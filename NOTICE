@@ -1,0 +1,48 @@
+Jimu Downloader (积木下载器)
+Copyright (c) 2026 UESTCIT / Jimu Downloader Contributors
+
+This project is licensed under the GNU General Public License v3.0 (GPL-3.0).
+
+===============================================================================
+Third-Party Software and Attributions
+===============================================================================
+
+This product includes software developed by third parties, as listed below:
+
+1. AndroidX Libraries (AppCompat, RecyclerView, SwipeRefreshLayout)
+   Copyright (c) The Android Open Source Project
+   Licensed under the Apache License, Version 2.0
+   https://source.android.com / https://developer.android.com/jetpack/androidx
+
+2. Material Components for Android
+   Copyright (c) 2015-2024 The Android Open Source Project / Google LLC
+   Licensed under the Apache License, Version 2.0
+   https://github.com/material-components/material-components-android
+
+3. ZXing ("Zebra Crossing") Core
+   Copyright (c) 2007-2024 ZXing authors
+   Licensed under the Apache License, Version 2.0
+   https://github.com/zxing/zxing
+
+4. OkHttp
+   Copyright (c) 2019 Block, Inc.
+   Licensed under the Apache License, Version 2.0
+   https://square.github.io/okhttp/
+
+5. Android Hidden API Bypass
+   Copyright (c) 2021-2024 LSPosed
+   Licensed under the Apache License, Version 2.0
+   https://github.com/LSPosed/AndroidHiddenApiBypass
+
+6. ws (Node.js WebSocket library)
+   Copyright (c) 2011 Einar Otto Stangvik <einaros@gmail.com>
+   Copyright (c) 2013 Luigi Pinca <luigipinca@gmail.com>
+   Licensed under the MIT License
+   https://github.com/websockets/ws
+
+7. Python Standard Library
+   Copyright (c) 2001-2026 Python Software Foundation
+   Licensed under the Python Software Foundation License (PSF-2.0)
+   https://www.python.org/
+
+For full license texts and copyright statements, please see THIRD_PARTY_LICENSES.md.
