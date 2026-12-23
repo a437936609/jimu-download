@@ -34,6 +34,12 @@ from typing import Any, Optional
 DEFAULT_LAN_URL = "http://127.0.0.1:18753"
 DEFAULT_CLIENT_NAME = "AI-MCP"
 DEFAULT_CHUNK_SIZE = 262144  # 256 KiB
+MAX_SLOTS = 8
+SLOT_NAME_RE = re.compile(r"^[a-zA-Z0-9_-]{1,32}$")
+STATE_FILE_VERSION = 2
+DEFAULT_STATE_DIR_NAME = ".jimu-car-remote"
+DEFAULT_STATE_FILE_NAME = "sessions.json"
+LEGACY_STATE_FILE_NAME = "session.json"
 
 
 class CarClientError(Exception):
@@ -72,12 +78,33 @@ class CarNotPairedError(CarClientError):
             message
             or (
                 "尚未连接到车机（未配对）。请先让用户在车机端「积木下载器 → 远程 MCP」页面启动服务，"
-                "获取屏幕上显示的 8 位一次性配对码，然后调用 car_pair(pair_code=...) 建立连接。\n"
+                "获取屏幕上显示的 8 位一次性配对码，然后调用 car_pair(slot=..., pair_code=...) 建立连接。\n"
                 "Not paired to car yet. Please ask the user for the 8-character one-time pair code "
-                "on the car screen and call car_pair first."
+                "on the car screen and call car_pair(slot=..., pair_code=...) first."
             ),
             code="not_paired",
         )
+
+
+def normalize_slot_name(raw_slot: str) -> str:
+    """校验并规范化槽名（1~32 位字母数字/下划线/横杠）。"""
+    slot = (raw_slot or "").strip()
+    if not SLOT_NAME_RE.match(slot):
+        raise CarClientError(
+            f"无效的 slot={raw_slot!r}：须匹配 ^[a-zA-Z0-9_-]{{1,32}}$（如 dcy11、car2）。",
+            code="invalid_slot",
+        )
+    return slot
+
+
+def default_state_file_path() -> Path:
+    """stdio 模式默认多槽状态文件路径。"""
+    return Path.home() / DEFAULT_STATE_DIR_NAME / DEFAULT_STATE_FILE_NAME
+
+
+def legacy_state_file_path() -> Path:
+    """旧版单会话状态文件路径（仅用于启动迁移）。"""
+    return Path.home() / DEFAULT_STATE_DIR_NAME / LEGACY_STATE_FILE_NAME
 
 
 class CarSessionExpiredError(CarClientError):
@@ -260,6 +287,7 @@ class CarClient:
     - CAR_LAN_URL: 默认局域网 / adb forward 地址（默认 http://127.0.0.1:18753）
     - CAR_PAIR_CODE: 可选启动时一次性配对码（若配置会在显式调用 auto_pair_from_env 时尝试配对）
     - CAR_CLIENT_NAME: 默认客户端名称（默认 AI-MCP）
+    - CAR_DEFAULT_SLOT: 自动配对 / 旧 state 迁入时的默认槽名（默认 default）
     - CAR_INSECURE_TLS: 设为 "1"/"true" 时跳过 HTTPS 证书校验（仅自签名测试用）
     """
 
@@ -276,6 +304,7 @@ class CarClient:
         env_lan = (os.environ.get("CAR_LAN_URL") or "").strip()
         env_client = (os.environ.get("CAR_CLIENT_NAME") or "").strip()
         env_pair_code = (os.environ.get("CAR_PAIR_CODE") or "").strip()
+        env_default_slot = (os.environ.get("CAR_DEFAULT_SLOT") or "").strip()
         env_insecure = (os.environ.get("CAR_INSECURE_TLS") or "").strip().lower() in ("1", "true", "yes")
 
         raw_relay = relay_url if relay_url is not None else env_relay
@@ -294,9 +323,13 @@ class CarClient:
         self.has_explicit_lan_env: bool = bool(raw_lan)
         self.default_client_name: str = client_name or env_client or DEFAULT_CLIENT_NAME
         self.env_pair_code: Optional[str] = env_pair_code or None
+        try:
+            self.default_slot_name: str = normalize_slot_name(env_default_slot or "default")
+        except CarClientError:
+            self.default_slot_name = "default"
         self.insecure_tls: bool = env_insecure if insecure_tls is None else insecure_tls
 
-        self._session: Optional[CarSession] = None
+        self._sessions: dict[str, CarSession] = {}
         self._state_path: Optional[Path] = None
         # 构建禁用系统代理的 opener（避免本机 127.0.0.1 / 局域网被系统代理劫持）
         self._ssl_ctx: Optional[ssl.SSLContext] = None
@@ -308,11 +341,18 @@ class CarClient:
 
     @property
     def session(self) -> Optional[CarSession]:
-        return self._session
+        """兼容旧调用：恰好 1 个槽时返回该会话，否则 None。"""
+        if len(self._sessions) == 1:
+            return next(iter(self._sessions.values()))
+        return None
 
     @property
     def is_connected(self) -> bool:
-        return self._session is not None
+        return bool(self._sessions)
+
+    @property
+    def slot_count(self) -> int:
+        return len(self._sessions)
 
     def set_state_file(self, path: str | Path | None) -> None:
         self._state_path = Path(path) if path else None
@@ -321,19 +361,118 @@ class CarClient:
         if self._state_path is not None:
             self.save_state_file(self._state_path)
 
-    def clear_session(self) -> None:
-        self._session = None
+    def clear_session(self, slot: Optional[str] = None) -> None:
+        """清空指定槽或全部槽的本地会话（不通知远端）。"""
+        if slot is None:
+            self._sessions.clear()
+        else:
+            name = normalize_slot_name(slot)
+            self._sessions.pop(name, None)
+        self._auto_save_state()
+
+    def resolve_slot(self, slot: Optional[str] = None) -> tuple[str, CarSession]:
+        """
+        解析操作目标槽：
+        - 显式 slot：必须已存在
+        - 未传 slot：0 槽 → not_paired；1 槽 → 自动选用；≥2 槽 → 要求显式指定
+        """
+        if not self._sessions:
+            raise CarNotPairedError()
+
+        if slot is not None and str(slot).strip():
+            name = normalize_slot_name(str(slot))
+            sess = self._sessions.get(name)
+            if sess is None:
+                known = ", ".join(sorted(self._sessions.keys())) or "(无)"
+                raise CarClientError(
+                    f"槽 {name!r} 不存在或未连接。当前槽: {known}。可用 car_slots 查看，或 car_pair(slot=...) 新建。",
+                    code="slot_not_found",
+                )
+            return name, sess
+
+        if len(self._sessions) == 1:
+            name, sess = next(iter(self._sessions.items()))
+            return name, sess
+
+        known = ", ".join(sorted(self._sessions.keys()))
+        raise CarClientError(
+            f"当前已连接 {len(self._sessions)} 个槽（{known}），请在工具参数中显式传入 slot。",
+            code="slot_required",
+        )
+
+    def list_slots(self) -> list[dict[str, Any]]:
+        """脱敏列出全部槽位摘要。"""
+        out: list[dict[str, Any]] = []
+        for name in sorted(self._sessions.keys()):
+            summary = self._sessions[name].public_summary()
+            summary["slot"] = name
+            out.append(summary)
+        return out
+
+    def _drop_slot(self, slot: str) -> None:
+        self._sessions.pop(slot, None)
+        self._auto_save_state()
+
+    def _put_session(self, slot: str, session: CarSession) -> None:
+        name = normalize_slot_name(slot)
+        if name not in self._sessions and len(self._sessions) >= MAX_SLOTS:
+            raise CarClientError(
+                f"已达槽位上限 {MAX_SLOTS}，请先 car_disconnect(slot=...) 腾出槽位后再配对。",
+                code="slot_limit",
+            )
+        self._sessions[name] = session
         self._auto_save_state()
 
     def load_state_file(self, path: str | Path) -> bool:
         p = Path(path)
-        if not p.is_file():
+        loaded = self._load_state_from_path(p)
+        if loaded:
+            return True
+        # 默认路径场景：sessions.json 不存在时尝试迁移旧 session.json
+        if p.name == DEFAULT_STATE_FILE_NAME:
+            legacy = p.with_name(LEGACY_STATE_FILE_NAME)
+            if legacy.is_file() and self._load_state_from_path(legacy):
+                try:
+                    self.save_state_file(p)
+                    print(
+                        f"[car_client] 已将旧单会话 state 迁移为多槽 v{STATE_FILE_VERSION}: {p}",
+                        file=sys.stderr,
+                    )
+                except Exception as exc:
+                    print(f"[car_client] 迁移后写入 {p} 失败: {exc}", file=sys.stderr)
+                return True
+        return False
+
+    def _load_state_from_path(self, path: Path) -> bool:
+        if not path.is_file():
             return False
         try:
-            data = json.loads(p.read_text(encoding="utf-8"))
-            if isinstance(data, dict) and data.get("session_token"):
-                # 不在本地凭旧 expires_at_ms 提前丢弃会话：车机端可能已续期，以远端 401/410 为准
-                self._session = CarSession.from_state_dict(data)
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                return False
+
+            # v2 多槽
+            if int(data.get("version") or 0) >= 2 and isinstance(data.get("slots"), dict):
+                restored: dict[str, CarSession] = {}
+                for raw_name, raw_sess in data["slots"].items():
+                    if not isinstance(raw_sess, dict) or not raw_sess.get("session_token"):
+                        continue
+                    try:
+                        name = normalize_slot_name(str(raw_name))
+                    except CarClientError:
+                        continue
+                    restored[name] = CarSession.from_state_dict(raw_sess)
+                    if len(restored) >= MAX_SLOTS:
+                        break
+                if restored:
+                    self._sessions = restored
+                    return True
+                return False
+
+            # v1 单会话（顶层含 session_token）
+            if data.get("session_token"):
+                slot = self.default_slot_name
+                self._sessions = {slot: CarSession.from_state_dict(data)}
                 return True
         except Exception as exc:
             print(f"[car_client] 读取 state-file 失败，已忽略: {exc}", file=sys.stderr)
@@ -341,25 +480,33 @@ class CarClient:
 
     def save_state_file(self, path: str | Path) -> None:
         p = Path(path)
-        if self._session is None:
+        if not self._sessions:
             try:
                 if p.exists():
                     p.unlink()
             except OSError:
                 pass
             return
+        payload = {
+            "version": STATE_FILE_VERSION,
+            "slots": {
+                name: sess.to_state_dict()
+                for name, sess in sorted(self._sessions.items())
+            },
+        }
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(
-            json.dumps(self._session.to_state_dict(), ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        p.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
     def auto_pair_from_env(self) -> Optional[CarSession]:
         """若配置了 CAR_PAIR_CODE，尝试在启动时自动完成配对；失败仅记录 stderr，不抛异常。"""
         if not self.env_pair_code:
             return None
         try:
-            return self.pair(pair_code=self.env_pair_code, mode="auto")
+            return self.pair(
+                pair_code=self.env_pair_code,
+                slot=self.default_slot_name,
+                mode="auto",
+            )
         except Exception as exc:
             print(f"[car_client] CAR_PAIR_CODE 自动配对失败（等待手动调用 car_pair）: {exc}", file=sys.stderr)
             return None
@@ -474,6 +621,7 @@ class CarClient:
     def pair(
         self,
         pair_code: str,
+        slot: str,
         server_url: Optional[str] = None,
         lan_url: Optional[str] = None,
         mode: str = "auto",
@@ -481,10 +629,18 @@ class CarClient:
         client_name: Optional[str] = None,
         timeout_s: float = 15.0,
     ) -> CarSession:
-        """统一配对入口，按 mode='auto'|'relay'|'lan' 分发。"""
+        """统一配对入口，按 mode='auto'|'relay'|'lan' 分发；结果写入指定 slot。"""
+        slot_name = normalize_slot_name(slot)
         mode_norm = (mode or "auto").strip().lower()
         if mode_norm not in ("auto", "relay", "lan"):
             raise CarClientError(f"不支持的连接模式 mode={mode!r}，应为 auto/relay/lan", code="invalid_mode")
+
+        # 同名槽已存在：仅替换本地态，不断开其它槽；远端旧会话随 TTL/车机侧自然失效
+        if slot_name not in self._sessions and len(self._sessions) >= MAX_SLOTS:
+            raise CarClientError(
+                f"已达槽位上限 {MAX_SLOTS}，请先 car_disconnect(slot=...) 腾出槽位后再配对。",
+                code="slot_limit",
+            )
 
         resolved_client = (client_name or "").strip() or self.default_client_name
         resolved_secret = relay_secret if relay_secret is not None else self.default_relay_secret
@@ -499,6 +655,7 @@ class CarClient:
             return self.pair_relay(
                 relay_url=target_relay,
                 pair_code=pair_code,
+                slot=slot_name,
                 relay_secret=resolved_secret,
                 client_name=resolved_client,
                 timeout_s=timeout_s,
@@ -509,6 +666,7 @@ class CarClient:
             return self.pair_lan(
                 lan_url=target_lan,
                 pair_code=pair_code,
+                slot=slot_name,
                 client_name=resolved_client,
                 timeout_s=timeout_s,
             )
@@ -518,6 +676,7 @@ class CarClient:
             return self.pair_relay(
                 relay_url=server_url.strip(),
                 pair_code=pair_code,
+                slot=slot_name,
                 relay_secret=resolved_secret,
                 client_name=resolved_client,
                 timeout_s=timeout_s,
@@ -526,6 +685,7 @@ class CarClient:
             return self.pair_lan(
                 lan_url=lan_url.strip(),
                 pair_code=pair_code,
+                slot=slot_name,
                 client_name=resolved_client,
                 timeout_s=timeout_s,
             )
@@ -533,6 +693,7 @@ class CarClient:
             return self.pair_relay(
                 relay_url=self.default_relay_url,
                 pair_code=pair_code,
+                slot=slot_name,
                 relay_secret=resolved_secret,
                 client_name=resolved_client,
                 timeout_s=timeout_s,
@@ -540,6 +701,7 @@ class CarClient:
         return self.pair_lan(
             lan_url=self.default_lan_url,
             pair_code=pair_code,
+            slot=slot_name,
             client_name=resolved_client,
             timeout_s=timeout_s,
         )
@@ -548,6 +710,7 @@ class CarClient:
         self,
         relay_url: str,
         pair_code: str,
+        slot: str,
         relay_secret: Optional[str] = None,
         client_name: str = DEFAULT_CLIENT_NAME,
         timeout_s: float = 15.0,
@@ -569,6 +732,7 @@ class CarClient:
             timeout_s=timeout_s,
         )
         return self._handle_claim_response(
+            slot=slot,
             mode="relay",
             endpoint=base,
             status=status,
@@ -581,6 +745,7 @@ class CarClient:
         self,
         lan_url: str = DEFAULT_LAN_URL,
         pair_code: str = "",
+        slot: str = "default",
         client_name: str = DEFAULT_CLIENT_NAME,
         timeout_s: float = 10.0,
     ) -> CarSession:
@@ -595,6 +760,7 @@ class CarClient:
             timeout_s=timeout_s,
         )
         return self._handle_claim_response(
+            slot=slot,
             mode="lan",
             endpoint=base,
             status=status,
@@ -605,6 +771,7 @@ class CarClient:
 
     def _handle_claim_response(
         self,
+        slot: str,
         mode: str,
         endpoint: str,
         status: int,
@@ -623,8 +790,7 @@ class CarClient:
                 relay_secret=relay_secret,
                 device_meta=dict(payload.get("deviceMeta") or {}),
             )
-            self._session = session
-            self._auto_save_state()
+            self._put_session(slot, session)
             return session
 
         err_code, err_msg = self._extract_error_message(payload, f"HTTP {status}")
@@ -665,16 +831,7 @@ class CarClient:
             details=payload,
         )
 
-    def disconnect(self, timeout_s: float = 10.0) -> dict[str, Any]:
-        """主动断开当前车机会话，通知车机立即撤掉全屏红框，并清空本地令牌。"""
-        sess = self._session
-        if sess is None:
-            return {
-                "ok": True,
-                "wasConnected": False,
-                "message": "当前没有活跃的车机会话。",
-            }
-
+    def _disconnect_one(self, slot: str, sess: CarSession, timeout_s: float) -> dict[str, Any]:
         if sess.mode == "relay":
             url = f"{sess.endpoint}/api/sessions/{urllib.parse.quote(sess.session_id, safe='')}/disconnect"
         else:
@@ -702,17 +859,73 @@ class CarClient:
         except CarClientError as exc:
             remote_note = f"通知远端断开时遇到网络异常 ({exc.message})，本地会话已强制清理。"
         finally:
-            self._session = None
-            self._auto_save_state()
+            self._sessions.pop(slot, None)
 
         return {
             "ok": True,
             "wasConnected": True,
+            "slot": slot,
             "remoteConfirmed": remote_confirmed,
             "mode": sess.mode,
             "sessionId": sess.session_id,
             "message": remote_note,
         }
+
+    def disconnect(
+        self,
+        slot: Optional[str] = None,
+        all: bool = False,
+        timeout_s: float = 10.0,
+    ) -> dict[str, Any]:
+        """主动断开指定槽或全部槽，通知车机撤掉红框并清空本地令牌。"""
+        if all:
+            if not self._sessions:
+                return {
+                    "ok": True,
+                    "wasConnected": False,
+                    "disconnected": [],
+                    "message": "当前没有活跃的车机会话。",
+                }
+            results = []
+            for name, sess in list(self._sessions.items()):
+                results.append(self._disconnect_one(name, sess, timeout_s))
+            self._auto_save_state()
+            return {
+                "ok": True,
+                "wasConnected": True,
+                "all": True,
+                "disconnected": results,
+                "message": f"已断开 {len(results)} 个槽。",
+            }
+
+        if not self._sessions:
+            return {
+                "ok": True,
+                "wasConnected": False,
+                "message": "当前没有活跃的车机会话。",
+            }
+
+        if slot is not None and str(slot).strip():
+            name = normalize_slot_name(str(slot))
+            sess = self._sessions.get(name)
+            if sess is None:
+                known = ", ".join(sorted(self._sessions.keys())) or "(无)"
+                raise CarClientError(
+                    f"槽 {name!r} 不存在。当前槽: {known}。",
+                    code="slot_not_found",
+                )
+        elif len(self._sessions) == 1:
+            name, sess = next(iter(self._sessions.items()))
+        else:
+            known = ", ".join(sorted(self._sessions.keys()))
+            raise CarClientError(
+                f"当前已连接 {len(self._sessions)} 个槽（{known}），请传入 slot=... 或 all=true。",
+                code="slot_required",
+            )
+
+        result = self._disconnect_one(name, sess, timeout_s)
+        self._auto_save_state()
+        return result
 
     # ------------------------------------------------------------------
     # RPC 调用
@@ -723,11 +936,10 @@ class CarClient:
         method: str,
         params: Optional[dict[str, Any]] = None,
         timeout_s: float = 30.0,
+        slot: Optional[str] = None,
     ) -> Any:
-        """向车机发送结构化 RPC 调用并返回 result 字段。"""
-        sess = self._session
-        if sess is None:
-            raise CarNotPairedError()
+        """向指定槽的车机发送结构化 RPC 调用并返回 result 字段。"""
+        slot_name, sess = self.resolve_slot(slot)
 
         if sess.mode == "relay":
             url = f"{sess.endpoint}/api/sessions/{urllib.parse.quote(sess.session_id, safe='')}/rpc"
@@ -752,11 +964,11 @@ class CarClient:
         )
 
         if status in (401, 410):
-            self._session = None
-            self._auto_save_state()
+            self._drop_slot(slot_name)
             _, err_msg = self._extract_error_message(payload, f"HTTP {status}")
             raise CarSessionExpiredError(
-                f"车机会话已失效或已断开 (HTTP {status}: {err_msg})。本地会话已清理，请获取新配对码重新调用 car_pair。",
+                f"槽 {slot_name!r} 车机会话已失效或已断开 (HTTP {status}: {err_msg})。"
+                f"本地该槽已清理，请获取新配对码重新调用 car_pair(slot={slot_name!r}, ...)。",
                 status_code=status,
                 details=payload,
             )
@@ -797,12 +1009,19 @@ class CarClient:
             return payload["result"]
         return payload
 
-    def health(self, endpoint: Optional[str] = None, timeout_s: float = 5.0) -> dict[str, Any]:
+    def health(
+        self,
+        endpoint: Optional[str] = None,
+        timeout_s: float = 5.0,
+        slot: Optional[str] = None,
+    ) -> dict[str, Any]:
         """查询当前或指定端点的 /health 状态。"""
         base = endpoint
         if not base:
-            if self._session is not None:
-                base = self._session.endpoint
+            if slot is not None and str(slot).strip() and str(slot).strip() in self._sessions:
+                base = self._sessions[str(slot).strip()].endpoint
+            elif len(self._sessions) == 1:
+                base = next(iter(self._sessions.values())).endpoint
             elif self.default_relay_url:
                 base = self.default_relay_url
             else:
@@ -820,6 +1039,7 @@ class CarClient:
         remote_path: str,
         chunk_size: int = DEFAULT_CHUNK_SIZE,
         timeout_per_chunk_s: float = 30.0,
+        slot: Optional[str] = None,
     ) -> dict[str, Any]:
         """
         读取本地文件，按 chunk_size 分片 Base64 循环调用 file.write_chunk 推送至车机，
@@ -849,6 +1069,7 @@ class CarClient:
                         "append": False,
                     },
                     timeout_s=timeout_per_chunk_s,
+                    slot=slot,
                 )
                 chunks = 1
             else:
@@ -868,11 +1089,12 @@ class CarClient:
                             "append": not is_first,
                         },
                         timeout_s=timeout_per_chunk_s,
+                        slot=slot,
                     )
                     offset += len(buf)
                     chunks += 1
 
-        stat_res = self.rpc("file.stat", {"path": remote_path}, timeout_s=15.0)
+        stat_res = self.rpc("file.stat", {"path": remote_path}, timeout_s=15.0, slot=slot)
         remote_size: Optional[int] = None
         if isinstance(stat_res, dict):
             raw_sz = stat_res.get("size")
@@ -910,6 +1132,7 @@ class CarClient:
         local_path: str | Path,
         chunk_size: int = DEFAULT_CHUNK_SIZE,
         timeout_per_chunk_s: float = 30.0,
+        slot: Optional[str] = None,
     ) -> dict[str, Any]:
         """循环调用 file.read_chunk 直到 EOF，将车机文件分片拉取并写入本地文件。"""
         if not remote_path or not remote_path.strip():
@@ -933,6 +1156,7 @@ class CarClient:
                         "length": chunk_size,
                     },
                     timeout_s=timeout_per_chunk_s,
+                    slot=slot,
                 )
                 if not isinstance(res, dict):
                     raise CarClientError(
@@ -983,6 +1207,7 @@ class CarClient:
         remote_path: str,
         max_bytes: int = 131072,
         chunk_size: int = DEFAULT_CHUNK_SIZE,
+        slot: Optional[str] = None,
     ) -> tuple[bytes, bool, Optional[int]]:
         """通过 file.read_chunk 读取最多 max_bytes 字节，返回 (data, truncated, total_size)。"""
         max_bytes = max(1, int(max_bytes))
@@ -998,6 +1223,7 @@ class CarClient:
                 "file.read_chunk",
                 {"path": remote_path, "offset": offset, "length": want},
                 timeout_s=20.0,
+                slot=slot,
             )
             if not isinstance(res, dict):
                 raise CarClientError("file.read_chunk 返回格式异常", code="invalid_rpc_response")
@@ -1034,6 +1260,7 @@ class CarClient:
         data: bytes,
         append: bool = False,
         chunk_size: int = DEFAULT_CHUNK_SIZE,
+        slot: Optional[str] = None,
     ) -> dict[str, Any]:
         """通过 file.write_chunk 写入内存字节串（支持超大分片与追加模式）。"""
         chunk_size = max(4096, min(int(chunk_size), 4 * 1024 * 1024))
@@ -1051,6 +1278,7 @@ class CarClient:
                     "append": append,
                 },
                 timeout_s=20.0,
+                slot=slot,
             )
             chunks = 1
         else:
@@ -1070,6 +1298,7 @@ class CarClient:
                     "file.write_chunk",
                     params,
                     timeout_s=20.0,
+                    slot=slot,
                 )
                 offset += len(piece)
                 chunks += 1

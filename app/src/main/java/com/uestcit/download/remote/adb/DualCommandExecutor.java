@@ -2,6 +2,7 @@ package com.uestcit.download.remote.adb;
 
 import android.content.Context;
 
+import com.uestcit.download.remote.CapabilityConsentController;
 import com.uestcit.download.remote.ShellBridge;
 
 import org.json.JSONArray;
@@ -34,16 +35,28 @@ public final class DualCommandExecutor implements ShellBridge {
     private static final long DEFAULT_TIMEOUT_MS = 15_000L;
     private static final int MAX_BINARY_BYTES = 32 * 1024 * 1024;
 
+    public interface PeerNameProvider {
+        String getPeerName();
+    }
+
     private final Context context;
     private final WirelessAdbHelper wirelessAdb;
     private final AdbKeyManager keyManager;
     private final LocalAdbClient localAdbClient;
+    private volatile CapabilityConsentController capabilityConsent;
+    private volatile PeerNameProvider peerNameProvider;
 
     public DualCommandExecutor(Context context, WirelessAdbHelper wirelessAdb, AdbKeyManager keyManager) {
         this.context = context.getApplicationContext();
         this.wirelessAdb = wirelessAdb;
         this.keyManager = keyManager;
         this.localAdbClient = new LocalAdbClient(keyManager);
+    }
+
+    /** 由 RemoteMcpService 注入：自动开无线 ADB 前先走车机授权弹窗。 */
+    public void setCapabilityConsent(CapabilityConsentController consent, PeerNameProvider peerNameProvider) {
+        this.capabilityConsent = consent;
+        this.peerNameProvider = peerNameProvider;
     }
 
     public LocalAdbClient getLocalAdbClient() {
@@ -191,6 +204,19 @@ public final class DualCommandExecutor implements ShellBridge {
             return;
         }
         if (!WirelessAdbHelper.isPort5555Open()) {
+            CapabilityConsentController consent = this.capabilityConsent;
+            if (consent != null) {
+                String peer = "";
+                PeerNameProvider provider = this.peerNameProvider;
+                if (provider != null) {
+                    try {
+                        peer = provider.getPeerName();
+                    } catch (Throwable ignored) {
+                        // ignore
+                    }
+                }
+                consent.requireConsent(CapabilityConsentController.Kind.WIRELESS_ADB, peer);
+            }
             wirelessAdb.enableWireless();
         }
         if (!keyManager.isKeyInAdbKeysFile()) {

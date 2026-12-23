@@ -59,6 +59,7 @@ public final class RemoteMcpService extends Service {
     private WirelessAdbHelper wirelessAdb;
     private AdbKeyManager adbKeyManager;
     private DualCommandExecutor dualExecutor;
+    private CapabilityConsentController capabilityConsent;
     private RemoteRpcDispatcher dispatcher;
     private RedBorderOverlayController redBorderController;
     private LocalMcpHttpServer lanHttpServer;
@@ -86,6 +87,12 @@ public final class RemoteMcpService extends Service {
 
     public static RemoteAuditLog getSharedAuditLog() {
         return SHARED_AUDIT_LOG;
+    }
+
+    /** 供 Remote MCP 页展示「待授权」状态；服务未运行时返回 null。 */
+    public static CapabilityConsentController getCapabilityConsent() {
+        RemoteMcpService inst = activeInstance;
+        return inst == null ? null : inst.capabilityConsent;
     }
 
     @Nullable
@@ -155,8 +162,16 @@ public final class RemoteMcpService extends Service {
         wirelessAdb = new WirelessAdbHelper(this);
         adbKeyManager = new AdbKeyManager(this);
         dualExecutor = new DualCommandExecutor(this, wirelessAdb, adbKeyManager);
+        capabilityConsent = new CapabilityConsentController(this, SHARED_AUDIT_LOG);
+        dualExecutor.setCapabilityConsent(capabilityConsent, new DualCommandExecutor.PeerNameProvider() {
+            @Override
+            public String getPeerName() {
+                return sessionManager == null ? "" : sessionManager.snapshot().peerName;
+            }
+        });
         dispatcher = new RemoteRpcDispatcher(
-                this, config, sessionManager, SHARED_AUDIT_LOG, wirelessAdb, adbKeyManager, dualExecutor);
+                this, config, sessionManager, SHARED_AUDIT_LOG, wirelessAdb, adbKeyManager,
+                dualExecutor, capabilityConsent);
 
         redBorderController = new RedBorderOverlayController(this, SHARED_AUDIT_LOG,
                 new RedBorderOverlayController.Callback() {

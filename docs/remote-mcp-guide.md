@@ -39,9 +39,9 @@
 3. 点击顶部绿色按钮 **「开启远程 MCP（生成一次性配对码）」**，阅读安全提示并点 **「确认开启」**。
 4. 车机屏幕左侧即刻展示 **8 位一次性配对码**（如 `DM2T-KNZV`）与二维码，右上角显示 `等待配对`（如已配转发服务器会同时亮起绿标 `转发在线`）。
 5. （按需）右侧 **「车机底层调试能力」** 可一键完成三项底层准备（也可以连接后让 AI 自动调用工具开启）：
-   - **开启无线 ADB 5555**：免 `Settings.apk` 直写调试字段并拉起 `adbd` 5555 监听；
+   - **开启无线 ADB 5555**：免 `Settings.apk` 直写调试字段并拉起 `adbd` 5555 监听；**若由 MCP 远程请求开启**，车机会弹出悬浮授权框，状态显示「待授权」，需车主点「允许」后才真正开启（本配对会话内通过后不再重复弹）。
    - **授权环回 ADB 密钥**：通过 UID 1000 `IUsbManager.allowUsbDebugging` + `/data/misc/adb/adb_keys` 免弹窗预授权本机环回 RSA 公钥；
-   - **开启无障碍 UI 树**：通过 UID 1000 无损追加启用内置 `RemoteAccessibilityService`（`<50ms` 导出实时 JSON 控件树并支持中文直写）。
+   - **开启无障碍 UI 树**：通过 UID 1000 无损追加启用内置 `RemoteAccessibilityService`；**MCP 远程请求时同样弹出授权框**，车主确认后才写入启用名单。
 
 ---
 
@@ -149,48 +149,64 @@ curl https://relay.example.com/health
 }
 ```
 
-### 2. 对话式配对与操控示例
+### 2. 多车多槽（单 MCP）
+
+同一条 `jimu-car-remote` 可并行连接多辆不同车（上限 8 槽）。状态默认落在 `~/.jimu-car-remote/sessions.json`（v2）；旧单文件 `session.json` 启动时自动迁入槽 `default`。
+
+| 规则 | 说明 |
+|---|---|
+| `car_pair` | **必填** `slot`（如 `dcy11`、`car2`，`^[a-zA-Z0-9_-]{1,32}$`） |
+| 其它工具 | 仅 1 槽时可省略 `slot`；≥2 槽必须显式传入 |
+| `car_slots` | 列出当前全部槽摘要（不含 token） |
+| `car_disconnect` | 传 `slot` 断单车；`all=true` 断全部（慎用） |
+
+多 Cursor 窗口可共用这一条 MCP：各窗 `car_pair(slot=不同名, ...)` 即可，无需在 `mcp.json` 里复制多份配置。
+
+### 3. 对话式配对与操控示例
 
 配置完成后，直接在 AI 对话中发出自然语言指令即可：
 
 - **公网模式配对**：
-  > 「连一下我的车机，一次性配对码是 `DM2T-KNZV`，帮我截一张当前屏幕并看看前台是什么应用。」
+  > 「连一下我的车机，槽名 `dcy11`，一次性配对码是 `DM2T-KNZV`，帮我截一张当前屏幕并看看前台是什么应用。」
+- **多车并行**：
+  > 「窗口 A 用槽 `dcy11` 配对码 …；窗口 B 用槽 `ip749` 配对码 …；之后操作都带对应 slot。」
 - **局域网直连配对**：
-  > 「用局域网 `http://192.168.1.50:18753` 连车机，配对码 `YE6W-VW4A`，打开设置页并帮我查一下 `BCM_FUNC_WINDOW_POS` 的 AdaptAPI 支持情况。」
+  > 「用局域网 `http://192.168.1.50:18753` 连车机，slot=`lab`，配对码 `YE6W-VW4A`，打开设置页并帮我查一下 `BCM_FUNC_WINDOW_POS` 的 AdaptAPI 支持情况。」
 - **结束调试**：
-  > 「调试完了，断开车机连接。」（AI 调用 `car_disconnect`，或你直接在车机屏幕顶部红条点击 **「立即断开」**，全屏红框 1 秒内消失。）
+  > 「调试完了，断开槽 `dcy11`。」（AI 调用 `car_disconnect(slot=...)`，或你直接在车机屏幕顶部红条点击 **「立即断开」**，全屏红框 1 秒内消失。）
 
-### 3. 命令行 `--cli` 独立调试模式（可选）
+### 4. 命令行 `--cli` 独立调试模式（可选）
 
-不接 AI 时也可以直接在电脑终端通过 `--cli` 调用全部 14 个工具：
+不接 AI 时也可以直接在电脑终端通过 `--cli` 调用全部工具：
 
 ```bash
 cd remote-mcp/mcp-server
 
-# 列出全部 14 个工具
+# 列出全部工具
 python car_mcp_server.py --list-tools
 
-# 1. 配对（仅在显式传 --state-file 时临时记录会话）
-python car_mcp_server.py --state-file .tmp_car.json --cli car_pair '{"pair_code":"YE6W-VW4A","mode":"lan","lan_url":"http://127.0.0.1:18753"}'
+# 1. 配对（slot 必填；显式 --state-file 时临时记录会话）
+python car_mcp_server.py --state-file .tmp_car.json --cli car_pair '{"slot":"lab","pair_code":"YE6W-VW4A","mode":"lan","lan_url":"http://127.0.0.1:18753"}'
 
 # 2. 截屏并保存到本地
-python car_mcp_server.py --state-file .tmp_car.json --cli car_screenshot '{"scale":0.5,"format":"jpeg","save_path":"car.jpg"}'
+python car_mcp_server.py --state-file .tmp_car.json --cli car_screenshot '{"slot":"lab","scale":0.5,"format":"jpeg","save_path":"car.jpg"}'
 
 # 3. 执行车机 Shell 命令
-python car_mcp_server.py --state-file .tmp_car.json --cli car_shell '{"command":"id && getprop ro.build.version.release"}'
+python car_mcp_server.py --state-file .tmp_car.json --cli car_shell '{"slot":"lab","command":"id && getprop ro.build.version.release"}'
 
-# 4. 断开连接并自动删除临时状态文件
-python car_mcp_server.py --state-file .tmp_car.json --cli car_disconnect
+# 4. 断开指定槽并在无剩余槽时自动删除临时状态文件
+python car_mcp_server.py --state-file .tmp_car.json --cli car_disconnect '{"slot":"lab"}'
 ```
 
 ---
 
-## 六、14 个 MCP 工具能力速查
+## 六、15 个 MCP 工具能力速查
 
 | 工具名 | 核心能力 | 典型场景 |
 |---|---|---|
-| `car_pair` | 使用车机 8 位一次性配对码建链（支持 `relay` / `lan` / `auto`） | 会话起点，成功后车机立刻亮起全屏红框 |
-| `car_disconnect` | 主动断开远程会话并销毁 `sessionToken` | 结束调试、秒撤车机红框 |
+| `car_pair` | 使用车机 8 位一次性配对码建链（必填 `slot`；支持 `relay` / `lan` / `auto`） | 多车会话起点，成功后车机立刻亮起全屏红框 |
+| `car_disconnect` | 断开指定槽或全部槽，销毁对应 `sessionToken` | 结束调试、秒撤车机红框 |
+| `car_slots` | 列出本机全部活跃槽摘要（脱敏） | 多窗核对当前连了哪些车 |
 | `car_status` | 查询会话剩余时间、车机 UID/分辨率/网络/5555/无障碍与审计日志 | 核对连接与权限状态 |
 | `car_shell` | 双引擎执行 Shell/ADB（`system_sh` UID 1000、`local_adbd` UID 2000 环回 5555、`auto` 智能回退） | 查 `dumpsys`/`getprop`/`ps`/系统文件 |
 | `car_adb_manage` | 查看/开启/恢复无线 ADB 5555 与一键预授权环回密钥 | 免 `Settings.apk` 开无线 ADB |

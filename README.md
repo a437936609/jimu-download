@@ -50,7 +50,7 @@ jimu-download/
 │           └── junk/                         # 垃圾清理白名单引擎
 ├── remote-mcp/
 │   ├── relay/                   # Node.js (>=16.17) 公网转发中继服务端（仅依赖 ws）
-│   └── mcp-server/              # Python 3 零外部依赖 MCP Server（14 个 AI 工具 + --cli）
+│   └── mcp-server/              # Python 3 零外部依赖 MCP Server（15 个 AI 工具 + 多槽 + --cli）
 ├── libs/                        # compileOnly ecarx.adapterapi.jar 编译桩
 └── docs/
     ├── remote-mcp-guide.md      # 远程 MCP 完整部署与使用教程
@@ -61,7 +61,7 @@ jimu-download/
 
 ## 四、远程 MCP 快速上手教程
 
-完整部署、Nginx 反代与 14 个工具参数示例请看 [**远程 MCP 完整使用教程 (`docs/remote-mcp-guide.md`)**](docs/remote-mcp-guide.md)。以下为 3 分钟速通步骤：
+完整部署、Nginx 反代与 15 个工具（含多槽）参数示例请看 [**远程 MCP 完整使用教程 (`docs/remote-mcp-guide.md`)**](docs/remote-mcp-guide.md)。以下为 3 分钟速通步骤：
 
 ### 第 1 步：车机端开启一次性配对
 

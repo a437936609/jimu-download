@@ -38,6 +38,7 @@ public final class RemoteRpcDispatcher {
     private final WirelessAdbHelper wirelessAdb;
     private final AdbKeyManager adbKeyManager;
     private final DualCommandExecutor dualExecutor;
+    private final CapabilityConsentController capabilityConsent;
 
     private final ScreenCaptureEngine screenCaptureEngine;
     private final UiHierarchyEngine uiHierarchyEngine;
@@ -53,7 +54,8 @@ public final class RemoteRpcDispatcher {
                                RemoteAuditLog auditLog,
                                WirelessAdbHelper wirelessAdb,
                                AdbKeyManager adbKeyManager,
-                               DualCommandExecutor dualExecutor) {
+                               DualCommandExecutor dualExecutor,
+                               CapabilityConsentController capabilityConsent) {
         this.context = context.getApplicationContext();
         this.config = config;
         this.sessionManager = sessionManager;
@@ -61,6 +63,7 @@ public final class RemoteRpcDispatcher {
         this.wirelessAdb = wirelessAdb;
         this.adbKeyManager = adbKeyManager;
         this.dualExecutor = dualExecutor;
+        this.capabilityConsent = capabilityConsent;
 
         this.screenCaptureEngine = new ScreenCaptureEngine(this.context, dualExecutor);
         this.uiHierarchyEngine = new UiHierarchyEngine(this.context, dualExecutor);
@@ -81,6 +84,36 @@ public final class RemoteRpcDispatcher {
         } catch (Throwable ignored) {
             // ignore
         }
+        if (capabilityConsent != null) {
+            capabilityConsent.clearSession();
+        }
+    }
+
+    private String peerLabel() {
+        String peer = sessionManager.snapshot().peerName;
+        return peer == null ? "" : peer;
+    }
+
+    private void requireWirelessAdbConsentIfNeeded() throws Exception {
+        if (capabilityConsent == null) {
+            return;
+        }
+        if (WirelessAdbHelper.isPort5555Open()) {
+            return;
+        }
+        capabilityConsent.requireConsent(
+                CapabilityConsentController.Kind.WIRELESS_ADB, peerLabel());
+    }
+
+    private void requireAccessibilityConsentIfNeeded() throws Exception {
+        if (capabilityConsent == null) {
+            return;
+        }
+        if (uiHierarchyEngine.isAccessibilityRunning()) {
+            return;
+        }
+        capabilityConsent.requireConsent(
+                CapabilityConsentController.Kind.ACCESSIBILITY, peerLabel());
     }
 
     /**
@@ -207,6 +240,7 @@ public final class RemoteRpcDispatcher {
             }
             case "adb.enable_wireless": {
                 requirePermission(allowWrite, "allowWrite", m);
+                requireWirelessAdbConsentIfNeeded();
                 JSONObject res = wirelessAdb.enableWireless();
                 if (p.optBoolean("authorizeKey", true)) {
                     res.put("keyAuth", adbKeyManager.authorizeLocalKey());
@@ -232,6 +266,9 @@ public final class RemoteRpcDispatcher {
                 if (autoEnableAdb && !allowWrite) {
                     autoEnableAdb = false;
                 }
+                if (autoEnableAdb) {
+                    requireWirelessAdbConsentIfNeeded();
+                }
                 return dualExecutor.exec(cmd, engine, timeoutMs, maxOutputBytes, autoEnableAdb);
             }
             case "shell.logcat":
@@ -249,7 +286,11 @@ public final class RemoteRpcDispatcher {
                         && !uiHierarchyEngine.isAccessibilityRunning()
                         && allowWrite) {
                     try {
+                        requireAccessibilityConsentIfNeeded();
                         uiHierarchyEngine.enableAccessibility();
+                    } catch (CapabilityConsentController.DeniedException denied) {
+                        // 车主拒绝：继续尝试树抓取 / uiautomator 兜底
+                        auditLog.warn("consent", denied.getMessage());
                     } catch (Throwable ignored) {
                         // 允许继续尝试树抓取或 uiautomator 兜底
                     }
@@ -260,6 +301,7 @@ public final class RemoteRpcDispatcher {
                 return uiHierarchyEngine.getForeground();
             case "ui.enable_accessibility": {
                 requirePermission(allowWrite, "allowWrite", m);
+                requireAccessibilityConsentIfNeeded();
                 return uiHierarchyEngine.enableAccessibility();
             }
             default:

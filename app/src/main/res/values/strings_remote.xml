@@ -72,6 +72,8 @@
     <string name="remote_btn_enable_adb">开启无线 ADB 5555</string>
     <string name="remote_btn_auth_key">授权环回 ADB 密钥</string>
     <string name="remote_btn_enable_a11y">开启无障碍 UI 树</string>
+    <string name="remote_cap_pending_auth">待授权</string>
+    <string name="remote_consent_title">远程 MCP 请求授权</string>
     <string name="remote_cap_checking">检查中…</string>
 
     <!-- 右栏：权限门闸与会话时长 -->

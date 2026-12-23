@@ -47,7 +47,8 @@ import java.util.concurrent.Executors;
  * 远程 MCP 调试控制页（1920×1080 横屏现代双栏座舱布局）：
  * - 左栏：总开关（含首次安全确认弹窗）、一次性 8 位配对码、刷新、续期、二维码、
  *   三档转发模式（官方免费 / 仅局域网 / 自定义）、手机扫码与剪贴板导入、连通性检测、LAN 地址
- * - 右栏：一键开无线 ADB 5555、一键授权环回密钥、一键开无障碍 UI 树、三项权限门闸、15/30/60 分钟时长、实时审计日志
+ * - 右栏：一键开无线 ADB 5555、一键授权环回密钥、一键开无障碍 UI 树（MCP 远程请求时弹悬浮授权框，状态可显示「待授权」）、
+ *   三项权限门闸、15/30/60 分钟时长、实时审计日志
  */
 public final class RemoteMcpActivity extends AppCompatActivity {
 
@@ -127,6 +128,14 @@ public final class RemoteMcpActivity extends AppCompatActivity {
             refreshCapabilitiesAsync();
         }
     };
+
+    private final BroadcastReceiver consentReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            refreshCapabilitiesAsync();
+        }
+    };
+    private boolean consentReceiverRegistered = false;
 
     private final RemoteAuditLog.Listener auditListener = new RemoteAuditLog.Listener() {
         @Override
@@ -968,6 +977,11 @@ public final class RemoteMcpActivity extends AppCompatActivity {
                 final boolean keyInFile = adbKeyManager.isKeyInAdbKeysFile();
                 final boolean hasKey = adbKeyManager.hasPersistedKey();
                 final boolean a11yRunning = uiHierarchyEngine.isAccessibilityRunning();
+                CapabilityConsentController consent = RemoteMcpService.getCapabilityConsent();
+                final boolean adbPending = consent != null
+                        && consent.isPending(CapabilityConsentController.Kind.WIRELESS_ADB);
+                final boolean a11yPending = consent != null
+                        && consent.isPending(CapabilityConsentController.Kind.ACCESSIBILITY);
 
                 mainHandler.post(new Runnable() {
                     @Override
@@ -975,7 +989,11 @@ public final class RemoteMcpActivity extends AppCompatActivity {
                         if (isFinishing()) {
                             return;
                         }
-                        if (port5555) {
+                        if (adbPending && !port5555) {
+                            tvAdbStatus.setText("待授权");
+                            tvAdbStatus.setBackgroundResource(R.drawable.bg_pill_warn);
+                            tvAdbStatus.setTextColor(ContextCompat.getColor(RemoteMcpActivity.this, R.color.text_primary));
+                        } else if (port5555) {
                             tvAdbStatus.setText("5555 已监听");
                             tvAdbStatus.setBackgroundResource(R.drawable.bg_pill_ok);
                             tvAdbStatus.setTextColor(ContextCompat.getColor(RemoteMcpActivity.this, R.color.text_primary));
@@ -999,7 +1017,11 @@ public final class RemoteMcpActivity extends AppCompatActivity {
                             tvKeyStatus.setTextColor(ContextCompat.getColor(RemoteMcpActivity.this, R.color.text_secondary));
                         }
 
-                        if (a11yRunning) {
+                        if (a11yPending && !a11yRunning) {
+                            tvA11yStatus.setText("待授权");
+                            tvA11yStatus.setBackgroundResource(R.drawable.bg_pill_warn);
+                            tvA11yStatus.setTextColor(ContextCompat.getColor(RemoteMcpActivity.this, R.color.text_primary));
+                        } else if (a11yRunning) {
                             tvA11yStatus.setText("运行中");
                             tvA11yStatus.setBackgroundResource(R.drawable.bg_pill_ok);
                             tvA11yStatus.setTextColor(ContextCompat.getColor(RemoteMcpActivity.this, R.color.text_primary));
@@ -1091,28 +1113,43 @@ public final class RemoteMcpActivity extends AppCompatActivity {
     }
 
     private void registerStateReceiver() {
-        if (receiverRegistered) {
-            return;
+        if (!receiverRegistered) {
+            IntentFilter filter = new IntentFilter(RemoteMcpStatus.ACTION_STATE_CHANGED);
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(stateReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(stateReceiver, filter);
+            }
+            receiverRegistered = true;
         }
-        IntentFilter filter = new IntentFilter(RemoteMcpStatus.ACTION_STATE_CHANGED);
-        if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(stateReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
-        } else {
-            registerReceiver(stateReceiver, filter);
+        if (!consentReceiverRegistered) {
+            IntentFilter consentFilter = new IntentFilter(CapabilityConsentController.ACTION_CONSENT_CHANGED);
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(consentReceiver, consentFilter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(consentReceiver, consentFilter);
+            }
+            consentReceiverRegistered = true;
         }
-        receiverRegistered = true;
     }
 
     private void unregisterStateReceiver() {
-        if (!receiverRegistered) {
-            return;
+        if (receiverRegistered) {
+            try {
+                unregisterReceiver(stateReceiver);
+            } catch (Throwable ignored) {
+                // ignore
+            }
+            receiverRegistered = false;
         }
-        try {
-            unregisterReceiver(stateReceiver);
-        } catch (Throwable ignored) {
-            // ignore
+        if (consentReceiverRegistered) {
+            try {
+                unregisterReceiver(consentReceiver);
+            } catch (Throwable ignored) {
+                // ignore
+            }
+            consentReceiverRegistered = false;
         }
-        receiverRegistered = false;
     }
 
     private void runBg(Runnable task) {

@@ -8,13 +8,13 @@ test_mcp.py — 零外部依赖全量自动化端到端测试
 3. 通过 subprocess.Popen 启动真实 car_mcp_server.py 走标准 stdio JSON-RPC 2.0：
    - initialize（兼容 2024-11-05 与 2025-03-26）、notifications/initialized、ping、未知 notification 静默忽略
    - 错误路径：解析错误 -32700、未知方法 -32601、未知工具 -32602、id=0 兼容
-   - tools/list 校验 14 个工具完整且 JSON Schema 合法
+   - tools/list 校验 15 个工具完整且 JSON Schema 合法（含 car_slots）
    - 未配对调 car_shell 返回清晰引导提示，未配对调 car_status 返回未连接态
    - Relay 模式：wss://.../ws/device 自动规范化、X-Relay-Secret 鉴权、一次性配对成功、二次同码 410 拒绝
-   - 全量 14 工具端到端校验：car_pair / car_status / car_shell / car_adb_manage / car_screenshot(+save_path) /
-     car_ui_tree / car_input(含 screenshot_after=true 与中文 text) / car_app(含 local_apk_path) /
-     car_file(分片 push/pull 字节级校验 + read_text/write_text/list/stat/delete) /
+   - 全量工具端到端校验：car_pair(slot) / car_slots / car_status / car_shell / car_adb_manage /
+     car_screenshot(+save_path) / car_ui_tree / car_input / car_app / car_file /
      car_probe / car_adaptapi / car_reflect / car_watch / car_disconnect
+   - 多槽：双车 pair、省略 slot 在单/双槽、断 A 不影响 B、v1→v2 迁移、槽上限
    - LAN 模式端到端配对、RPC、410 会话过期自动清理、断开
 4. --cli 命令行调试模式与 --state-file 会话持久化及断开自动清理校验
 """
@@ -43,11 +43,21 @@ SERVER_SCRIPT = MCP_DIR / "car_mcp_server.py"
 if str(MCP_DIR) not in sys.path:
     sys.path.insert(0, str(MCP_DIR))
 
-from car_client import CarClient, normalize_lan_url, normalize_pair_code, normalize_relay_url  # noqa: E402
+from car_client import (  # noqa: E402
+    CarClient,
+    CarClientError,
+    CarSession,
+    MAX_SLOTS,
+    normalize_lan_url,
+    normalize_pair_code,
+    normalize_relay_url,
+    normalize_slot_name,
+)
 
-EXPECTED_14_TOOLS = {
+EXPECTED_TOOLS = {
     "car_pair",
     "car_disconnect",
+    "car_slots",
     "car_status",
     "car_shell",
     "car_adb_manage",
@@ -530,12 +540,38 @@ def start_mock_server(state: MockCarState) -> tuple[http.server.ThreadingHTTPSer
 class StdioMcpHarness:
     """拉起真实 car_mcp_server.py 子进程并进行同步 JSON-RPC 2.0 交互。"""
 
-    def __init__(self, extra_env: Optional[dict[str, str]] = None) -> None:
+    def __init__(
+        self,
+        extra_env: Optional[dict[str, str]] = None,
+        state_file: Optional[Path] = None,
+    ) -> None:
         env = os.environ.copy()
-        for k in ("CAR_RELAY_URL", "CAR_RELAY_SECRET", "CAR_LAN_URL", "CAR_PAIR_CODE", "CAR_CLIENT_NAME"):
+        for k in (
+            "CAR_RELAY_URL",
+            "CAR_RELAY_SECRET",
+            "CAR_LAN_URL",
+            "CAR_PAIR_CODE",
+            "CAR_CLIENT_NAME",
+            "CAR_STATE_FILE",
+            "CAR_DEFAULT_SLOT",
+        ):
             env.pop(k, None)
+        # 每进程独立 state，避免污染 ~/.jimu-car-remote/sessions.json 或用例互串
+        if state_file is None:
+            fd, path = tempfile.mkstemp(prefix="car-mcp-test-", suffix=".json")
+            os.close(fd)
+            self._state_file = Path(path)
+            try:
+                self._state_file.unlink()
+            except OSError:
+                pass
+        else:
+            self._state_file = Path(state_file)
+        env["CAR_STATE_FILE"] = str(self._state_file)
         if extra_env:
             env.update(extra_env)
+            if "CAR_STATE_FILE" not in extra_env:
+                env["CAR_STATE_FILE"] = str(self._state_file)
         self.proc = subprocess.Popen(
             [sys.executable, str(SERVER_SCRIPT)],
             stdin=subprocess.PIPE,
@@ -597,6 +633,11 @@ class StdioMcpHarness:
             self.proc.stdout.close()
         if self.proc.stderr:
             self.proc.stderr.close()
+        try:
+            if self._state_file.exists():
+                self._state_file.unlink()
+        except OSError:
+            pass
         return stderr_out
 
 
@@ -689,12 +730,14 @@ class TestMcpEndToEnd(unittest.TestCase):
             parse_err = mcp.read_response()
             self.assertEqual(parse_err["error"]["code"], -32700)
 
-            # 5. tools/list 校验 14 个工具完整且 schema 合法
+            # 5. tools/list 校验 15 个工具完整且 schema 合法
             list_resp = mcp.request("tools/list")
             tools = list_resp["result"]["tools"]
-            self.assertEqual(len(tools), 14)
+            self.assertEqual(len(tools), 15)
             names = {t["name"] for t in tools}
-            self.assertEqual(names, EXPECTED_14_TOOLS)
+            self.assertEqual(names, EXPECTED_TOOLS)
+            pair_schema = next(t for t in tools if t["name"] == "car_pair")["inputSchema"]
+            self.assertIn("slot", pair_schema.get("required", []))
             for t in tools:
                 self.assertTrue(t.get("description"), f"tool {t['name']} missing description")
                 schema = t["inputSchema"]
@@ -718,22 +761,23 @@ class TestMcpEndToEnd(unittest.TestCase):
             self.state.register_code("K7M9-P4X2")
             bad_secret = mcp.call_tool(
                 "car_pair",
-                {"pair_code": "K7M9-P4X2", "relay_secret": "wrong-secret"},
+                {"slot": "t1", "pair_code": "K7M9-P4X2", "relay_secret": "wrong-secret"},
             )
             self.assertTrue(bad_secret.get("isError"))
             self.assertIn("401", bad_secret["content"][0]["text"])
 
             # 8. car_pair 配对成功（使用环境变量里的 ws://.../ws/device 与正确密钥）
-            pair_ok = mcp.call_tool("car_pair", {"pair_code": "k7m9-p4x2"})
+            pair_ok = mcp.call_tool("car_pair", {"slot": "t1", "pair_code": "k7m9-p4x2"})
             self.assertFalse(pair_ok.get("isError", False))
             pair_data = json.loads(pair_ok["content"][0]["text"])
             self.assertTrue(pair_data["connected"])
+            self.assertEqual(pair_data["slot"], "t1")
             self.assertEqual(pair_data["mode"], "relay")
             self.assertTrue(pair_data["redBorderActive"])
             self.assertTrue(self.state.red_border_active)
 
             # 9. 二次使用同一配对码 -> 必须失败 (410 already_claimed)
-            pair_dup = mcp.call_tool("car_pair", {"pair_code": "K7M9P4X2"})
+            pair_dup = mcp.call_tool("car_pair", {"slot": "t1b", "pair_code": "K7M9P4X2"})
             self.assertTrue(pair_dup.get("isError"))
             dup_data = json.loads(pair_dup["content"][0]["text"])
             self.assertEqual(dup_data["error"], "already_claimed")
@@ -959,6 +1003,7 @@ class TestMcpEndToEnd(unittest.TestCase):
                 mcp.call_tool(
                     "car_pair",
                     {
+                        "slot": "lan1",
                         "pair_code": "LAN2-8899",
                         "mode": "lan",
                         "lan_url": f"http://127.0.0.1:{self.port}",
@@ -1007,6 +1052,7 @@ class TestMcpEndToEnd(unittest.TestCase):
         # 1. --cli car_pair 配合 --state-file
         pair_args = json.dumps(
             {
+                "slot": "cli1",
                 "pair_code": "CL12-3456",
                 "mode": "lan",
                 "lan_url": f"http://127.0.0.1:{self.port}",
@@ -1028,6 +1074,130 @@ class TestMcpEndToEnd(unittest.TestCase):
         r3 = run_cli("--state-file", str(state_file), "--cli", "car_disconnect")
         self.assertEqual(r3.returncode, 0, msg=r3.stderr.decode("utf-8", errors="replace"))
         self.assertFalse(state_file.exists())
+
+    def test_multi_slot_resolve_persist_and_limit(self) -> None:
+        """多槽：resolve 规则、断 A 保 B、v1→v2 迁移、槽上限。"""
+        self.assertEqual(normalize_slot_name("dcy11"), "dcy11")
+        with self.assertRaises(CarClientError):
+            normalize_slot_name("bad slot!")
+
+        def fake_session(sid: str) -> CarSession:
+            return CarSession(
+                mode="lan",
+                endpoint=f"http://127.0.0.1:{self.port}",
+                session_id=sid,
+                session_token=f"tok-{sid}",
+                expires_at_ms=int(time.time() * 1000) + 600_000,
+                client_name="Test",
+                device_meta={"product": sid},
+            )
+
+        client = CarClient()
+        state_path = Path(self.tmp_dir.name) / "multi_sessions.json"
+        client.set_state_file(state_path)
+
+        client._put_session("car_a", fake_session("s_a"))
+        # 单槽时可省略 slot
+        name, sess = client.resolve_slot(None)
+        self.assertEqual(name, "car_a")
+        self.assertEqual(sess.session_id, "s_a")
+
+        client._put_session("car_b", fake_session("s_b"))
+        with self.assertRaises(CarClientError) as ctx:
+            client.resolve_slot(None)
+        self.assertEqual(ctx.exception.code, "slot_required")
+
+        name_b, sess_b = client.resolve_slot("car_b")
+        self.assertEqual(name_b, "car_b")
+        self.assertEqual(sess_b.session_id, "s_b")
+
+        # 持久化为 v2
+        self.assertTrue(state_path.is_file())
+        raw = json.loads(state_path.read_text(encoding="utf-8"))
+        self.assertEqual(raw["version"], 2)
+        self.assertIn("car_a", raw["slots"])
+        self.assertIn("car_b", raw["slots"])
+
+        # 断 A 不影响 B（仅本地 drop，不走远端）
+        client.clear_session("car_a")
+        self.assertEqual(client.slot_count, 1)
+        name2, _ = client.resolve_slot(None)
+        self.assertEqual(name2, "car_b")
+
+        # v1 → v2 迁移
+        legacy = Path(self.tmp_dir.name) / "legacy_session.json"
+        legacy.write_text(
+            json.dumps(fake_session("s_legacy").to_state_dict(), ensure_ascii=False),
+            encoding="utf-8",
+        )
+        client2 = CarClient()
+        self.assertTrue(client2.load_state_file(legacy))
+        self.assertEqual(client2.slot_count, 1)
+        self.assertEqual(client2.resolve_slot(None)[0], client2.default_slot_name)
+
+        # 槽上限
+        client3 = CarClient()
+        for i in range(MAX_SLOTS):
+            client3._put_session(f"s{i}", fake_session(f"id{i}"))
+        with self.assertRaises(CarClientError) as lim:
+            client3._put_session("overflow", fake_session("idX"))
+        self.assertEqual(lim.exception.code, "slot_limit")
+
+    def test_multi_slot_e2e_two_cars(self) -> None:
+        """端到端：两槽并行 pair，省略 slot 报错，断一槽后另一槽仍可用。"""
+        mcp = StdioMcpHarness()
+        try:
+            mcp.request("initialize", {"protocolVersion": "2025-03-26"})
+            mcp.send_notification("notifications/initialized")
+
+            self.state.register_code("AAA1-1111")
+            self.state.register_code("BBB2-2222")
+            lan = f"http://127.0.0.1:{self.port}"
+
+            a = json.loads(
+                mcp.call_tool(
+                    "car_pair",
+                    {"slot": "alpha", "pair_code": "AAA1-1111", "mode": "lan", "lan_url": lan},
+                )["content"][0]["text"]
+            )
+            self.assertEqual(a["slot"], "alpha")
+
+            b = json.loads(
+                mcp.call_tool(
+                    "car_pair",
+                    {"slot": "beta", "pair_code": "BBB2-2222", "mode": "lan", "lan_url": lan},
+                )["content"][0]["text"]
+            )
+            self.assertEqual(b["slot"], "beta")
+
+            slots = json.loads(mcp.call_tool("car_slots")["content"][0]["text"])
+            self.assertEqual(slots["slotCount"], 2)
+            names = {s["slot"] for s in slots["slots"]}
+            self.assertEqual(names, {"alpha", "beta"})
+
+            # ≥2 槽省略 slot → 错误
+            miss = mcp.call_tool("car_shell", {"command": "id"})
+            self.assertTrue(miss.get("isError"))
+            self.assertIn("slot_required", miss["content"][0]["text"])
+
+            sh_a = json.loads(
+                mcp.call_tool("car_shell", {"slot": "alpha", "command": "echo alpha"})["content"][0]["text"]
+            )
+            self.assertEqual(sh_a["exitCode"], 0)
+
+            disc_a = json.loads(
+                mcp.call_tool("car_disconnect", {"slot": "alpha"})["content"][0]["text"]
+            )
+            self.assertTrue(disc_a["wasConnected"])
+            self.assertEqual(disc_a["slot"], "alpha")
+
+            # beta 仍在，可省略 slot
+            st = json.loads(mcp.call_tool("car_status")["content"][0]["text"])
+            self.assertTrue(st["connected"])
+            self.assertEqual(st["slot"], "beta")
+            self.assertEqual(st["slotCount"], 1)
+        finally:
+            mcp.close()
 
 
 if __name__ == "__main__":

@@ -9,12 +9,13 @@
 - **零第三方依赖**：仅使用 Python 3 标准库（兼容协议版本 `2024-11-05` 与 `2025-03-26`）。
 - **一次性配对 + 车机全屏红框安全模型**：
   - 车机端启动后生成 8 位一次性配对码（如 `K7M9-P4X2`）；配对成功后该码立即作废，车机同步亮起全屏红色安全提醒边框。
-  - 电脑侧默认不落盘任何配对码或 `sessionToken`；会话断开或超时即刻失效。
+  - 电脑侧 stdio 模式将多槽会话落盘到 `~/.jimu-car-remote/sessions.json`（含 token，仅本机）；`--cli` 未传 `--state-file` 时不落盘。会话断开或超时即刻失效。
 - **双模连接**：
   - **自定义公网转发模式 (`relay`)**：经自建 `remote-mcp/relay` 中继服务跨公网连接车机（兼容 `wss://`/`ws://`/`https://`/`http://`，自动去掉尾部 `/ws/device`），支持可选 `X-Relay-Secret`。
   - **局域网 / USB 转发直连模式 (`lan`)**：同局域网直连车机 `http://<车机IP>:18753` 或经 `adb forward tcp:18753 tcp:18753` 访问 `http://127.0.0.1:18753`。
 - **原生视觉截图**：`car_screenshot` 与 `car_input(screenshot_after=true)` 直接返回 MCP 原生 `ImageContent`（Base64 PNG/JPEG），AI 可直接看屏定位并连续操作。
-- **14 个完整工具**：覆盖配对、状态、双引擎 Shell、无线 ADB 管理、截屏、UI 树、远程触控/中文输入、应用与日志、分片文件推拉、静态探针、AdaptAPI 探测、通用动态反射与实时回调监听。
+- **单 MCP 多槽**：可同时连接多辆不同车（`slot`，上限 8）；stdio 默认落盘 `~/.jimu-car-remote/sessions.json`（v2）。
+- **15 个完整工具**：覆盖配对、槽列表、状态、双引擎 Shell、无线 ADB 管理、截屏、UI 树、远程触控/中文输入、应用与日志、分片文件推拉、静态探针、AdaptAPI 探测、通用动态反射与实时回调监听。
 
 ---
 
@@ -23,7 +24,7 @@
 | 文件 | 说明 |
 | --- | --- |
 | `car_client.py` | 统一车机会话客户端（Relay + LAN 双模、URL 规范化、分片文件 `push_file`/`pull_file`、环境变量初始化） |
-| `car_mcp_server.py` | 标准 MCP stdio JSON-RPC 2.0 服务端（14 工具注册 + `--cli` 命令行调试模式） |
+| `car_mcp_server.py` | 标准 MCP stdio JSON-RPC 2.0 服务端（15 工具注册 + 多槽 + `--cli` 命令行调试模式） |
 | `test_mcp.py` | 零依赖端到端自动化测试（内置 Mock Relay/LAN 车机，走真实子进程 stdio） |
 | `README.md` | 本配置与使用手册 |
 
@@ -143,24 +144,25 @@
 
 ---
 
-## 14 个 MCP 工具一览与调用示例
+## 15 个 MCP 工具一览与调用示例
 
 | # | 工具名 | 核心能力 |
 | --- | --- | --- |
-| 1 | `car_pair` | 使用 8 位一次性配对码建立远程会话（`relay`/`lan`/`auto`） |
-| 2 | `car_disconnect` | 主动断开会话并立即撤除车机全屏红框 |
-| 3 | `car_status` | 查询连接状态、剩余时长、`device.info` 与可选 `device.audit_log` |
-| 4 | `car_shell` | 双引擎 Shell/ADB 命令执行（`auto`/`system_sh`/`local_adbd`） |
-| 5 | `car_adb_manage` | 车机无线 ADB 5555 与本机环回 RSA 密钥免弹窗预授权 |
-| 6 | `car_screenshot` | 实时截屏，返回 MCP 原生 `ImageContent` + 元信息，可选 `save_path` 落盘 |
-| 7 | `car_ui_tree` | 获取实时无障碍 UI 控件树与前台 Activity（支持自启无障碍与 `uiautomator` 兜底） |
-| 8 | `car_input` | 点击/长按/滑动/按键/中文文本/按节点点击，支持 `screenshot_after=true` 操作后附图 |
-| 9 | `car_app` | 应用列表/详情/启动/强停/静默安装（支持本地 APK 自动推送再装）/抓取 Logcat |
-| 10 | `car_file` | 列目录/stat/文本读写/大文件分片 `push` & `pull`（自动校验大小）/删除 |
-| 11 | `car_probe` | 系统只读探针、Binder 服务列表、ContentProvider 查询、类反射内省、测试广播 |
-| 12 | `car_adaptapi` | ECARX AdaptAPI 目录检索、工厂冒烟、`ICarFunction` 读写、矩阵扫描、动态调用 |
-| 13 | `car_reflect` | 通用进程内动态 Java 反射链式求值与运行时对象句柄池管理 |
-| 14 | `car_watch` | 实时事件/回调监听（AdaptAPI Watcher / Proxy 监听 / 广播 / ContentObserver） |
+| 1 | `car_pair` | 使用 8 位一次性配对码建立远程会话（**必填 `slot`**；`relay`/`lan`/`auto`） |
+| 2 | `car_disconnect` | 断开指定槽或全部槽，并立即撤除对应车机全屏红框 |
+| 3 | `car_slots` | 列出本机全部活跃槽摘要（脱敏，不含 token） |
+| 4 | `car_status` | 查询连接状态、剩余时长、`device.info` 与可选 `device.audit_log` |
+| 5 | `car_shell` | 双引擎 Shell/ADB 命令执行（`auto`/`system_sh`/`local_adbd`） |
+| 6 | `car_adb_manage` | 车机无线 ADB 5555 与本机环回 RSA 密钥免弹窗预授权 |
+| 7 | `car_screenshot` | 实时截屏，返回 MCP 原生 `ImageContent` + 元信息，可选 `save_path` 落盘 |
+| 8 | `car_ui_tree` | 获取实时无障碍 UI 控件树与前台 Activity（支持自启无障碍与 `uiautomator` 兜底） |
+| 9 | `car_input` | 点击/长按/滑动/按键/中文文本/按节点点击，支持 `screenshot_after=true` 操作后附图 |
+| 10 | `car_app` | 应用列表/详情/启动/强停/静默安装（支持本地 APK 自动推送再装）/抓取 Logcat |
+| 11 | `car_file` | 列目录/stat/文本读写/大文件分片 `push` & `pull`（自动校验大小）/删除 |
+| 12 | `car_probe` | 系统只读探针、Binder 服务列表、ContentProvider 查询、类反射内省、测试广播 |
+| 13 | `car_adaptapi` | ECARX AdaptAPI 目录检索、工厂冒烟、`ICarFunction` 读写、矩阵扫描、动态调用 |
+| 14 | `car_reflect` | 通用进程内动态 Java 反射链式求值与运行时对象句柄池管理 |
+| 15 | `car_watch` | 实时事件/回调监听（AdaptAPI Watcher / Proxy 监听 / 广播 / ContentObserver） |
 
 ### 典型调用示例
 
@@ -235,20 +237,20 @@
 无需接入 AI 客户端即可直接用命令行脚本联调（会话仅在显式传入 `--state-file` 时临时保存，默认绝不落盘）：
 
 ```powershell
-# 查看全部 14 个工具摘要
+# 查看全部工具摘要
 python car_mcp_server.py --list-tools
 
-# 1. 配对并临时保存会话到状态文件
-python car_mcp_server.py --state-file .tmp_session.json --cli car_pair '{"pair_code":"K7M9-P4X2","mode":"lan","lan_url":"http://127.0.0.1:18753"}'
+# 1. 配对并临时保存会话到状态文件（slot 必填）
+python car_mcp_server.py --state-file .tmp_session.json --cli car_pair '{"slot":"lab","pair_code":"K7M9-P4X2","mode":"lan","lan_url":"http://127.0.0.1:18753"}'
 
 # 2. 截屏并保存到本地
-python car_mcp_server.py --state-file .tmp_session.json --cli car_screenshot '{"format":"png","save_path":"car_screen.png"}'
+python car_mcp_server.py --state-file .tmp_session.json --cli car_screenshot '{"slot":"lab","format":"png","save_path":"car_screen.png"}'
 
 # 3. 执行 Shell
-python car_mcp_server.py --state-file .tmp_session.json --cli car_shell '{"command":"id && getprop ro.product.model"}'
+python car_mcp_server.py --state-file .tmp_session.json --cli car_shell '{"slot":"lab","command":"id && getprop ro.product.model"}'
 
-# 4. 断开会话（自动删除 .tmp_session.json）
-python car_mcp_server.py --state-file .tmp_session.json --cli car_disconnect
+# 4. 断开指定槽（无剩余槽时自动删除 .tmp_session.json）
+python car_mcp_server.py --state-file .tmp_session.json --cli car_disconnect '{"slot":"lab"}'
 ```
 
 ---

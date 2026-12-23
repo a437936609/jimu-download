@@ -5,7 +5,8 @@ car_mcp_server.py — 领克车机远程 MCP 服务端（纯 Python 3.13 标准�
 特性：
 - 严格遵循 MCP stdio JSON-RPC 2.0 规范（兼容协议版本 2024-11-05 与 2025-03-26）
 - 逐行读取 UTF-8 stdin JSON，向 stdout 输出单行 JSON，所有诊断日志仅写入 stderr
-- 完整暴露 14 个车机远程运维、可视化控制、文件传输、动态探针与实时监听工具
+- 完整暴露 15 个车机远程运维、可视化控制、文件传输、动态探针与实时监听工具
+- 单进程多槽：可同时连接多辆不同车（slot），状态落盘 sessions.json
 - 支持 --cli <tool_name> '[json_args]' 与可选 --state-file <path> 命令行调试模式
 """
 
@@ -31,18 +32,29 @@ from car_client import (  # noqa: E402
     CarClientError,
     CarNotPairedError,
     DEFAULT_CHUNK_SIZE,
+    default_state_file_path,
 )
 
 SERVER_NAME = "lynkco-car-remote-mcp"
-SERVER_VERSION = "1.0.0"
+SERVER_VERSION = "1.1.0"
 SUPPORTED_PROTOCOL_VERSIONS = ("2025-03-26", "2024-11-05")
 DEFAULT_PROTOCOL_VERSION = "2025-03-26"
 
 SERVER_INSTRUCTIONS = (
     "用于通过一次性配对码安全连接并远程控制/调试领克车机（积木下载器远程 MCP）。"
-    "若尚未连接，请先让用户在车机端「积木下载器 → 远程 MCP」页面获取 8 位一次性配对码，并调用 car_pair。"
-    "连接成功后车机将亮起全屏红框；全部操作完成后请务必调用 car_disconnect 主动断开并撤掉红框。"
+    "支持单 MCP 多槽：同时连接多辆不同车时，car_pair 必须传 slot（如 dcy11），后续工具在 ≥2 槽时也必须带同名 slot；"
+    "仅 1 槽时可省略 slot。可用 car_slots 查看当前槽位。"
+    "若尚未连接，请先让用户在车机端「积木下载器 → 远程 MCP」页面获取 8 位一次性配对码，并调用 car_pair(slot=..., pair_code=...)。"
+    "连接成功后车机将亮起全屏红框。未让断开不要主动 disconnect；确需断开时对指定 slot 调用 car_disconnect，勿滥用 all=true。"
 )
+
+_SLOT_PROP: dict[str, Any] = {
+    "type": "string",
+    "description": (
+        "多车槽名（^[a-zA-Z0-9_-]{1,32}$，如 dcy11、car2）。"
+        "仅连接 1 个槽时可省略；已连接 ≥2 个槽时必填。"
+    ),
+}
 
 
 def _log(msg: str) -> None:
@@ -120,7 +132,7 @@ def _require_str(args: dict[str, Any], key: str, aliases: tuple[str, ...] = ()) 
 
 
 # ======================================================================
-# 14 个 MCP 工具严格 JSON Schema 定义
+# 15 个 MCP 工具严格 JSON Schema 定义
 # ======================================================================
 
 TOOL_DEFINITIONS: list[dict[str, Any]] = [
@@ -128,13 +140,18 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         "name": "car_pair",
         "description": (
             "使用车机屏幕显示的 8 位一次性配对码建立远程 MCP 会话（支持自定义公网转发 Relay 或局域网/adb forward 直连）。"
+            "必须指定 slot 槽名以便多车并行；同名槽会替换本地该槽会话，不影响其它槽。"
             "配对成功后一次性配对码立即作废，且车机将亮起全屏红色安全边框提醒。\n"
             "Pair with the car using the 8-character one-time pair code shown on the car screen "
-            "(supports custom relay server or LAN / adb forward direct mode)."
+            "(supports custom relay server or LAN / adb forward direct mode). slot is required for multi-car."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
+                "slot": {
+                    "type": "string",
+                    "description": "必填槽名（^[a-zA-Z0-9_-]{1,32}$，如 dcy11、car2），用于多车隔离。",
+                },
                 "pair_code": {
                     "type": "string",
                     "description": "车机屏幕展示的 8 位一次性配对码（如 K7M9-P4X2，忽略大小写与横杠）。",
@@ -162,14 +179,33 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                     "description": "显示在车机红框与审计日志中的客户端标识名称（默认 AI-MCP）。",
                 },
             },
-            "required": ["pair_code"],
+            "required": ["slot", "pair_code"],
         },
     },
     {
         "name": "car_disconnect",
         "description": (
-            "主动断开当前车机远程 MCP 会话，通知车机立即撤除全屏红框并销毁一次性会话令牌。\n"
-            "Disconnect the active car remote session, immediately dismiss the car's red border overlay, and clear the session token."
+            "主动断开指定槽（或全部槽）的车机远程 MCP 会话，通知车机立即撤除全屏红框并销毁一次性会话令牌。"
+            "多槽时须传 slot 或 all=true；勿在未获用户明示时断开。\n"
+            "Disconnect a slot or all car remote sessions."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "slot": dict(_SLOT_PROP),
+                "all": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "为 true 时断开全部槽（慎用；须用户明示）。",
+                },
+            },
+        },
+    },
+    {
+        "name": "car_slots",
+        "description": (
+            "列出本机 MCP 当前全部车机槽位摘要（slot / sessionId / TTL / deviceMeta），不含 sessionToken。\n"
+            "List all active multi-car slots without exposing session tokens."
         ),
         "inputSchema": {
             "type": "object",
@@ -179,7 +215,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
         "name": "car_status",
         "description": (
-            "查询当前 MCP 连接状态、会话剩余时间及车机系统快照（device.info：UID、车型/型号、分辨率、网络、无线 ADB 5555、无障碍状态），"
+            "查询指定槽的 MCP 连接状态、会话剩余时间及车机系统快照（device.info：UID、车型/型号、分辨率、网络、无线 ADB 5555、无障碍状态），"
             "并可选拉取车机端近期审计日志（device.audit_log）。\n"
             "Query connection status, remaining session TTL, live car device.info, and optional device.audit_log."
         ),
@@ -1082,7 +1118,25 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     },
 ]
 
+# 除 car_pair / car_disconnect / car_slots 外，其余工具统一注入可选 slot
+for _tool in TOOL_DEFINITIONS:
+    _name = _tool["name"]
+    if _name in ("car_pair", "car_disconnect", "car_slots"):
+        continue
+    _props = _tool.setdefault("inputSchema", {}).setdefault("properties", {})
+    if "slot" not in _props:
+        _props["slot"] = dict(_SLOT_PROP)
+
 TOOL_NAMES = {t["name"] for t in TOOL_DEFINITIONS}
+
+
+def _slot_arg(args: dict[str, Any]) -> Optional[str]:
+    """从工具参数取出可选 slot（空串视为未传）。"""
+    raw = args.get("slot")
+    if raw is None:
+        return None
+    text = str(raw).strip()
+    return text or None
 
 
 # ======================================================================
@@ -1155,11 +1209,11 @@ def _build_screenshot_content(
 
 
 # ======================================================================
-# 14 个工具处理器实现
+# 15 个工具处理器实现
 # ======================================================================
 
 class CarMcpServer:
-    """MCP 协议处理器与 14 个车机工具路由中心。"""
+    """MCP 协议处理器与 15 个车机工具路由中心。"""
 
     def __init__(self, client: Optional[CarClient] = None) -> None:
         self.client: CarClient = client or CarClient()
@@ -1167,6 +1221,7 @@ class CarMcpServer:
         self._handlers: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
             "car_pair": self._tool_car_pair,
             "car_disconnect": self._tool_car_disconnect,
+            "car_slots": self._tool_car_slots,
             "car_status": self._tool_car_status,
             "car_shell": self._tool_car_shell,
             "car_adb_manage": self._tool_car_adb_manage,
@@ -1194,7 +1249,7 @@ class CarMcpServer:
                     "ok": False,
                     "error": exc.code,
                     "message": exc.message,
-                    "nextStep": "请向用户获取车机屏幕上的 8 位一次性配对码，并调用 car_pair(pair_code=...)。",
+                    "nextStep": "请向用户获取车机屏幕上的 8 位一次性配对码，并调用 car_pair(slot=..., pair_code=...)。",
                 },
                 is_error=True,
             )
@@ -1224,8 +1279,24 @@ class CarMcpServer:
         if not self.client.is_connected:
             raise CarNotPairedError()
 
+    def _rpc(
+        self,
+        args: dict[str, Any],
+        method: str,
+        params: Optional[dict[str, Any]] = None,
+        timeout_s: float = 30.0,
+    ) -> Any:
+        """带 slot 解析的 RPC 封装。"""
+        return self.client.rpc(
+            method,
+            params,
+            timeout_s=timeout_s,
+            slot=_slot_arg(args),
+        )
+
     # 1. car_pair
     def _tool_car_pair(self, args: dict[str, Any]) -> dict[str, Any]:
+        slot = _require_str(args, "slot")
         pair_code = _require_str(args, "pair_code", aliases=("pairCode",))
         server_url = args.get("server_url") or args.get("relay_url") or args.get("serverUrl")
         lan_url = args.get("lan_url") or args.get("lanUrl")
@@ -1235,6 +1306,7 @@ class CarMcpServer:
 
         session = self.client.pair(
             pair_code=pair_code,
+            slot=slot,
             server_url=str(server_url) if server_url else None,
             lan_url=str(lan_url) if lan_url else None,
             mode=mode,
@@ -1244,17 +1316,36 @@ class CarMcpServer:
         summary = session.public_summary()
         summary["ok"] = True
         summary["connected"] = True
+        summary["slot"] = slot
+        summary["slotCount"] = self.client.slot_count
         summary["redBorderActive"] = True
         summary["notice"] = (
-            "配对成功！车机已进入全屏红色安全提醒边框状态，该 8 位一次性配对码已即时作废。"
-            "完成调试后请调用 car_disconnect 主动断开会话并撤掉车机红框。"
+            f"配对成功（槽 {slot}）！车机已进入全屏红色安全提醒边框状态，该 8 位一次性配对码已即时作废。"
+            f"后续工具请带 slot={slot!r}（仅 1 槽时可省略）。未让断开不要主动 disconnect。"
         )
         return _text_result(summary)
 
     # 2. car_disconnect
     def _tool_car_disconnect(self, args: dict[str, Any]) -> dict[str, Any]:
-        res = self.client.disconnect()
+        res = self.client.disconnect(
+            slot=_slot_arg(args),
+            all=_as_bool(args.get("all"), False),
+        )
         return _text_result(res)
+
+    # 2b. car_slots
+    def _tool_car_slots(self, args: dict[str, Any]) -> dict[str, Any]:
+        slots = self.client.list_slots()
+        return _text_result(
+            {
+                "ok": True,
+                "slotCount": len(slots),
+                "slots": slots,
+                "hint": (
+                    "无活跃槽" if not slots else "操作时请传入对应 slot（仅 1 槽时可省略）。"
+                ),
+            }
+        )
 
     # 3. car_status
     def _tool_car_status(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -1266,26 +1357,31 @@ class CarMcpServer:
                 {
                     "ok": True,
                     "connected": False,
+                    "slotCount": 0,
+                    "slots": [],
                     "configuredRelayUrl": self.client.default_relay_url,
                     "configuredLanUrl": self.client.default_lan_url,
                     "hasRelaySecret": bool(self.client.default_relay_secret),
                     "hint": (
                         "当前未连接车机。请让用户在车机「积木下载器 → 远程 MCP」页面启动服务，"
-                        "获取 8 位一次性配对码后调用 car_pair。"
+                        "获取 8 位一次性配对码后调用 car_pair(slot=..., pair_code=...)。"
                     ),
                 }
             )
 
-        sess = self.client.session
-        assert sess is not None
+        slot_name, sess = self.client.resolve_slot(_slot_arg(args))
         out: dict[str, Any] = {
             "ok": True,
             "connected": True,
+            "slot": slot_name,
+            "slotCount": self.client.slot_count,
             "session": sess.public_summary(),
+            "slots": self.client.list_slots(),
         }
-        out["deviceInfo"] = self.client.rpc("device.info", {}, timeout_s=15.0)
+        out["deviceInfo"] = self._rpc(args, "device.info", {}, timeout_s=15.0)
         if include_audit:
-            out["auditLog"] = self.client.rpc(
+            out["auditLog"] = self._rpc(
+                args,
                 "device.audit_log",
                 {"limit": max(1, min(audit_limit, 200))},
                 timeout_s=15.0,
@@ -1305,7 +1401,8 @@ class CarMcpServer:
         )
         auto_enable_adb = _as_bool(args.get("auto_enable_adb"), True)
 
-        res = self.client.rpc(
+        res = self._rpc(
+            args,
             "shell.exec",
             {
                 "command": command,
@@ -1328,7 +1425,7 @@ class CarMcpServer:
         params: dict[str, Any] = {}
         if action == "enable_wireless" and args.get("port") is not None:
             params["port"] = _as_int(args.get("port"), 5555, "port")
-        res = self.client.rpc(f"adb.{action}", params, timeout_s=30.0)
+        res = self._rpc(args, f"adb.{action}", params, timeout_s=30.0)
         return _text_result(res)
 
     # 6. car_screenshot
@@ -1347,7 +1444,7 @@ class CarMcpServer:
             raise CarClientError(f"不支持的截屏方式 method={method!r}", code="invalid_params")
         save_path = args.get("save_path")
 
-        shot_res = self.client.rpc(
+        shot_res = self._rpc(args, 
             "screen.capture",
             {
                 "scale": scale,
@@ -1363,6 +1460,8 @@ class CarMcpServer:
             fallback_format=fmt,
             save_path=str(save_path) if save_path else None,
         )
+        slot_name, _ = self.client.resolve_slot(_slot_arg(args))
+        meta["slot"] = slot_name
         return {
             "content": [
                 image_item,
@@ -1375,17 +1474,24 @@ class CarMcpServer:
         self._ensure_paired()
         enable_a11y = _as_bool(args.get("enable_accessibility"), False)
         foreground_only = _as_bool(args.get("foreground_only"), False)
+        slot_name, _ = self.client.resolve_slot(_slot_arg(args))
 
         enable_res: Any = None
         if enable_a11y:
-            enable_res = self.client.rpc("ui.enable_accessibility", {}, timeout_s=15.0)
+            enable_res = self._rpc(args, "ui.enable_accessibility", {}, timeout_s=15.0)
             time.sleep(0.35)
 
         if foreground_only:
-            fg = self.client.rpc("ui.foreground", {}, timeout_s=15.0)
+            fg = self._rpc(args, "ui.foreground", {}, timeout_s=15.0)
             if enable_res is not None:
-                return _text_result({"enableAccessibility": enable_res, "foreground": fg})
-            return _text_result(fg)
+                return _text_result(
+                    {"slot": slot_name, "enableAccessibility": enable_res, "foreground": fg}
+                )
+            out_fg = fg if isinstance(fg, dict) else {"foreground": fg}
+            if isinstance(out_fg, dict):
+                out_fg = dict(out_fg)
+                out_fg["slot"] = slot_name
+            return _text_result(out_fg)
 
         params = _clean_dict(
             {
@@ -1396,10 +1502,12 @@ class CarMcpServer:
                 "fallbackUiautomator": _as_bool(args.get("fallback_uiautomator"), False),
             }
         )
-        tree = self.client.rpc("ui.tree", params, timeout_s=25.0)
-        if enable_res is not None and isinstance(tree, dict):
+        tree = self._rpc(args, "ui.tree", params, timeout_s=25.0)
+        if isinstance(tree, dict):
             tree = dict(tree)
-            tree["enableAccessibility"] = enable_res
+            tree["slot"] = slot_name
+            if enable_res is not None:
+                tree["enableAccessibility"] = enable_res
         return _text_result(tree)
 
     # 8. car_input
@@ -1499,7 +1607,7 @@ class CarMcpServer:
         else:
             raise CarClientError(f"car_input 不支持的 action={action!r}", code="invalid_params")
 
-        input_res = self.client.rpc(rpc_method, rpc_params, timeout_s=25.0)
+        input_res = self._rpc(args, rpc_method, rpc_params, timeout_s=25.0)
         screenshot_after = _as_bool(args.get("screenshot_after"), False)
         if not screenshot_after:
             return _text_result(input_res)
@@ -1513,7 +1621,7 @@ class CarMcpServer:
         shot_quality = max(10, min(_as_int(args.get("screenshot_quality"), 75, "screenshot_quality") or 75, 100))
 
         try:
-            shot_res = self.client.rpc(
+            shot_res = self._rpc(args, 
                 "screen.capture",
                 {
                     "scale": shot_scale,
@@ -1525,12 +1633,16 @@ class CarMcpServer:
                 timeout_s=30.0,
             )
             image_item, meta = _build_screenshot_content(shot_res, fallback_format=shot_fmt)
+            slot_name, _ = self.client.resolve_slot(_slot_arg(args))
+            meta["slot"] = slot_name
             return {
                 "content": [
                     image_item,
                     {
                         "type": "text",
-                        "text": _json_text({"input": input_res, "screenshot": meta}),
+                        "text": _json_text(
+                            {"slot": slot_name, "input": input_res, "screenshot": meta}
+                        ),
                     },
                 ]
             }
@@ -1555,15 +1667,15 @@ class CarMcpServer:
                     "limit": max(1, min(_as_int(args.get("limit"), 200, "limit") or 200, 2000)),
                 }
             )
-            return _text_result(self.client.rpc("app.list", params, timeout_s=25.0))
+            return _text_result(self._rpc(args, "app.list", params, timeout_s=25.0))
 
         if action == "info":
             pkg = _require_str(args, "package_name", aliases=("packageName",))
-            return _text_result(self.client.rpc("app.info", {"packageName": pkg}, timeout_s=20.0))
+            return _text_result(self._rpc(args, "app.info", {"packageName": pkg}, timeout_s=20.0))
 
         if action == "stop":
             pkg = _require_str(args, "package_name", aliases=("packageName",))
-            return _text_result(self.client.rpc("app.stop", {"packageName": pkg}, timeout_s=20.0))
+            return _text_result(self._rpc(args, "app.stop", {"packageName": pkg}, timeout_s=20.0))
 
         if action == "start":
             data_uri = args.get("data_uri") or args.get("data")
@@ -1586,7 +1698,7 @@ class CarMcpServer:
                     "car_app(action='start') 至少需要 package_name、component、intent_action 或 data_uri 之一",
                     code="invalid_params",
                 )
-            return _text_result(self.client.rpc("app.start", params, timeout_s=20.0))
+            return _text_result(self._rpc(args, "app.start", params, timeout_s=20.0))
 
         if action == "install":
             apk_path = args.get("apk_path") or args.get("apkPath")
@@ -1596,7 +1708,7 @@ class CarMcpServer:
             if local_apk:
                 src = Path(str(local_apk)).expanduser()
                 remote_tmp = str(args.get("remote_tmp_path") or f"/data/local/tmp/{src.name}")
-                push_info = self.client.push_file(src, remote_tmp)
+                push_info = self.client.push_file(src, remote_tmp, slot=_slot_arg(args))
                 apk_path = remote_tmp
             if not apk_path and not apk_url:
                 raise CarClientError(
@@ -1617,7 +1729,7 @@ class CarMcpServer:
                     "grantPermissions": _as_bool(args.get("grant_permissions"), True),
                 }
             )
-            install_res = self.client.rpc("app.install", install_params, timeout_s=90.0)
+            install_res = self._rpc(args, "app.install", install_params, timeout_s=90.0)
             if push_info is not None:
                 return _text_result({"push": push_info, "install": install_res})
             return _text_result(install_res)
@@ -1638,7 +1750,7 @@ class CarMcpServer:
                     "buffers": buf_val,
                 }
             )
-            return _text_result(self.client.rpc("shell.logcat", params, timeout_s=25.0))
+            return _text_result(self._rpc(args, "shell.logcat", params, timeout_s=25.0))
 
         raise CarClientError(f"car_app 不支持的 action={action!r}", code="invalid_params")
 
@@ -1654,10 +1766,10 @@ class CarMcpServer:
                 "recursive": _as_bool(args.get("recursive"), False),
                 "limit": max(1, min(_as_int(args.get("limit"), 200, "limit") or 200, 5000)),
             }
-            return _text_result(self.client.rpc("file.list", params, timeout_s=25.0))
+            return _text_result(self._rpc(args, "file.list", params, timeout_s=25.0))
 
         if action == "stat":
-            return _text_result(self.client.rpc("file.stat", {"path": remote_path}, timeout_s=15.0))
+            return _text_result(self._rpc(args, "file.stat", {"path": remote_path}, timeout_s=15.0))
 
         if action == "read_text":
             encoding = str(args.get("encoding") or "utf-8")
@@ -1667,10 +1779,12 @@ class CarMcpServer:
                 remote_path=remote_path,
                 max_bytes=max_bytes,
                 chunk_size=min(chunk_size, max_bytes),
+                slot=_slot_arg(args),
             )
             return _text_result(
                 {
                     "ok": True,
+                    "slot": _slot_arg(args),
                     "remotePath": remote_path,
                     "encoding": encoding,
                     "bytesRead": len(raw),
@@ -1694,22 +1808,31 @@ class CarMcpServer:
                     data=raw,
                     append=append,
                     chunk_size=chunk_size,
+                    slot=_slot_arg(args),
                 )
             )
 
         if action == "push":
             local_path = _require_str(args, "local_path", aliases=("localPath",))
             chunk_size = _as_int(args.get("chunk_size"), DEFAULT_CHUNK_SIZE, "chunk_size") or DEFAULT_CHUNK_SIZE
-            return _text_result(self.client.push_file(local_path, remote_path, chunk_size=chunk_size))
+            return _text_result(
+                self.client.push_file(
+                    local_path, remote_path, chunk_size=chunk_size, slot=_slot_arg(args)
+                )
+            )
 
         if action == "pull":
             local_path = _require_str(args, "local_path", aliases=("localPath",))
             chunk_size = _as_int(args.get("chunk_size"), DEFAULT_CHUNK_SIZE, "chunk_size") or DEFAULT_CHUNK_SIZE
-            return _text_result(self.client.pull_file(remote_path, local_path, chunk_size=chunk_size))
+            return _text_result(
+                self.client.pull_file(
+                    remote_path, local_path, chunk_size=chunk_size, slot=_slot_arg(args)
+                )
+            )
 
         if action == "delete":
             return _text_result(
-                self.client.rpc(
+                self._rpc(args, 
                     "file.delete",
                     {
                         "path": remote_path,
@@ -1737,11 +1860,11 @@ class CarMcpServer:
                 params["target"] = args["target"]
             if args.get("probes") is not None:
                 params["probes"] = args["probes"]
-            return _text_result(self.client.rpc("probe.run", params, timeout_s=30.0))
+            return _text_result(self._rpc(args, "probe.run", params, timeout_s=30.0))
 
         if action == "service_list":
             params = _clean_dict({"filter": args.get("filter")})
-            return _text_result(self.client.rpc("probe.service_list", params, timeout_s=20.0))
+            return _text_result(self._rpc(args, "probe.service_list", params, timeout_s=20.0))
 
         if action == "provider_query":
             uri = _require_str(args, "uri")
@@ -1755,7 +1878,7 @@ class CarMcpServer:
                     "limit": max(1, min(_as_int(args.get("limit"), 100, "limit") or 100, 2000)),
                 }
             )
-            return _text_result(self.client.rpc("probe.provider_query", params, timeout_s=25.0))
+            return _text_result(self._rpc(args, "probe.provider_query", params, timeout_s=25.0))
 
         if action == "class_inspect":
             cls_name = _require_str(args, "class_name", aliases=("className",))
@@ -1768,7 +1891,7 @@ class CarMcpServer:
                     "limit": max(1, min(_as_int(args.get("limit"), 200, "limit") or 200, 2000)),
                 }
             )
-            return _text_result(self.client.rpc("probe.class_inspect", params, timeout_s=25.0))
+            return _text_result(self._rpc(args, "probe.class_inspect", params, timeout_s=25.0))
 
         if action == "broadcast":
             intent_action = _require_str(args, "intent_action", aliases=("broadcast_action",))
@@ -1781,7 +1904,7 @@ class CarMcpServer:
                     "flags": _as_int(args.get("flags"), None, "flags"),
                 }
             )
-            return _text_result(self.client.rpc("probe.broadcast", params, timeout_s=20.0))
+            return _text_result(self._rpc(args, "probe.broadcast", params, timeout_s=20.0))
 
         raise CarClientError(f"car_probe 不支持的 action={action!r}", code="invalid_params")
 
@@ -1801,7 +1924,7 @@ class CarMcpServer:
                     "limit": max(1, min(_as_int(args.get("limit"), 50, "limit") or 50, 500)),
                 }
             )
-            return _text_result(self.client.rpc("adaptapi.catalog_search", params, timeout_s=20.0))
+            return _text_result(self._rpc(args, "adaptapi.catalog_search", params, timeout_s=20.0))
 
         if action == "factory_smoke":
             params = _clean_dict(
@@ -1810,7 +1933,7 @@ class CarMcpServer:
                     "factories": args.get("factories"),
                 }
             )
-            return _text_result(self.client.rpc("adaptapi.factory_smoke", params, timeout_s=30.0))
+            return _text_result(self._rpc(args, "adaptapi.factory_smoke", params, timeout_s=30.0))
 
         if action == "car_function":
             op = str(args.get("op") or "read")
@@ -1828,7 +1951,7 @@ class CarMcpServer:
                     "customize": _as_float(args.get("customize"), None, "customize"),
                 }
             )
-            return _text_result(self.client.rpc("adaptapi.car_function", params, timeout_s=25.0))
+            return _text_result(self._rpc(args, "adaptapi.car_function", params, timeout_s=25.0))
 
         if action == "batch_scan":
             func_ids = args.get("func_ids") if args.get("func_ids") is not None else args.get("funcIds")
@@ -1841,7 +1964,7 @@ class CarMcpServer:
                     "includeSupportedValues": _as_bool(args.get("include_supported_values"), False),
                 }
             )
-            return _text_result(self.client.rpc("adaptapi.batch_scan", params, timeout_s=60.0))
+            return _text_result(self._rpc(args, "adaptapi.batch_scan", params, timeout_s=60.0))
 
         if action == "invoke":
             params = _clean_dict(
@@ -1861,7 +1984,7 @@ class CarMcpServer:
                     "car_adaptapi(action='invoke') 需要提供 catalog_id，或同时提供 factory_class 与 method",
                     code="invalid_params",
                 )
-            return _text_result(self.client.rpc("adaptapi.invoke", params, timeout_s=30.0))
+            return _text_result(self._rpc(args, "adaptapi.invoke", params, timeout_s=30.0))
 
         raise CarClientError(f"car_adaptapi 不支持的 action={action!r}", code="invalid_params")
 
@@ -1883,10 +2006,10 @@ class CarMcpServer:
                     "maxDepth": max(1, min(_as_int(args.get("max_depth"), 3, "max_depth") or 3, 8)),
                 }
             )
-            return _text_result(self.client.rpc("reflect.eval", params, timeout_s=30.0))
+            return _text_result(self._rpc(args, "reflect.eval", params, timeout_s=30.0))
 
         if action == "handles":
-            return _text_result(self.client.rpc("reflect.handles", {}, timeout_s=15.0))
+            return _text_result(self._rpc(args, "reflect.handles", {}, timeout_s=15.0))
 
         if action == "release":
             params = _clean_dict(
@@ -1895,7 +2018,7 @@ class CarMcpServer:
                     "clearAll": _as_bool(args.get("clear_all"), False),
                 }
             )
-            return _text_result(self.client.rpc("reflect.release", params, timeout_s=15.0))
+            return _text_result(self._rpc(args, "reflect.release", params, timeout_s=15.0))
 
         raise CarClientError(f"car_reflect 不支持的 action={action!r}", code="invalid_params")
 
@@ -1936,7 +2059,7 @@ class CarMcpServer:
 
         # 阻塞等待时长需显著大于 duration_ms，避免 HTTP 侧提前超时
         http_timeout_s = max(duration_ms / 1000.0 + 15.0, 25.0)
-        return _text_result(self.client.rpc("watch.events", params, timeout_s=http_timeout_s))
+        return _text_result(self._rpc(args, "watch.events", params, timeout_s=http_timeout_s))
 
     # ==================================================================
     # MCP JSON-RPC 2.0 协议分发
@@ -2114,7 +2237,7 @@ def _parse_cli_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--list-tools",
         action="store_true",
-        help="打印全部已注册的 14 个 MCP 工具摘要并退出。",
+        help="打印全部已注册的 MCP 工具摘要并退出。",
     )
     return parser.parse_args(argv)
 
@@ -2180,11 +2303,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         sys.stdout.buffer.flush()
         return 1 if result.get("isError") else 0
 
-    # 标准 MCP stdio 模式：默认持久化会话到 ~/.jimu-car-remote/session.json，防止进程重启丢失
+    # 标准 MCP stdio 模式：默认持久化多槽会话到 ~/.jimu-car-remote/sessions.json
     stdio_state_file = (
         ns.state_file
         or os.environ.get("CAR_STATE_FILE")
-        or str(Path.home() / ".jimu-car-remote" / "session.json")
+        or str(default_state_file_path())
     )
     client.set_state_file(stdio_state_file)
     client.load_state_file(stdio_state_file)

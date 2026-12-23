@@ -13,9 +13,9 @@ android {
         // 对齐 753 车机 API 27/28
         minSdk 27
         targetSdk 28
-        // 1.2.4：兼容 HY 等 exported=false / 默认 disabled 的 NLS 枚举与授权
-        versionCode 25
-        versionName "1.2.4"
+        // 1.2.5：MCP 远程开 ADB/无障碍弹车主授权；电脑侧 MCP 多车多槽
+        versionCode 26
+        versionName "1.2.5"
     }
 
     // AOSP test platform 密钥；AGP 只出 v2，assemble 后由 resign-platform.ps1 补干净 v1+v2
