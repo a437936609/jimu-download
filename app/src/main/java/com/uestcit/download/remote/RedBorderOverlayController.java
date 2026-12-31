@@ -32,7 +32,9 @@ import java.util.Locale;
  * - 窗口 1（全屏红框 {@link RedBorderView}）：MATCH_PARENT × MATCH_PARENT，TYPE_APPLICATION_OVERLAY，
  *   FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCHABLE | FLAG_LAYOUT_IN_SCREEN | FLAG_LAYOUT_NO_LIMITS，
  *   四周 7dp 鲜红实线边框（#FF2D2D）+ 内侧 12dp 柔和红色内发光渐变，触摸 100% 穿透
- * - 窗口 2（顶部居中红色警戒胶囊）：显示「● 远程 MCP 已连接  剩余 mm:ss」+ [日志] + [立即断开]
+ * - 窗口 2（顶部居中红色警戒胶囊）：显示「● 远程 MCP 已连接  剩余 mm:ss」+ [日志] + [立即断开]；
+ *   FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCH_MODAL | FLAG_LAYOUT_IN_SCREEN，
+ *   胶囊内可点，窗外触摸穿透到下层（缺 NOT_TOUCH_MODAL 时 Android 会吞掉窗外触摸，表现为半死机）
  * - 仅在 PAIRED 态展示，所有 WindowManager 操作均严格派发至主线程，彻底防止 Window 泄漏
  */
 public final class RedBorderOverlayController {
@@ -159,6 +161,7 @@ public final class RedBorderOverlayController {
                     WindowManager.LayoutParams.WRAP_CONTENT,
                     WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                            | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                             | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                     PixelFormat.TRANSLUCENT);
             pillParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;

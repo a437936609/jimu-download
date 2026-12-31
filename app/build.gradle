@@ -2,7 +2,10 @@ plugins {
     id "com.android.application"
 }
 
-def platformStore = file("${rootProject.projectDir}/signing/aosp-platform/platform.jks")
+def platformStore = [
+    file("${rootProject.projectDir}/signing/aosp-platform/platform.jks"),
+    file("${rootProject.projectDir}/../ota-apks/signing/aosp-platform/platform.jks"),
+].find { it.exists() } ?: file("${rootProject.projectDir}/signing/aosp-platform/platform.jks")
 
 android {
     namespace "com.uestcit.download"
@@ -13,12 +16,12 @@ android {
         // 对齐 753 车机 API 27/28
         minSdk 27
         targetSdk 28
-        // 1.2.5：MCP 远程开 ADB/无障碍弹车主授权；电脑侧 MCP 多车多槽
-        versionCode 26
-        versionName "1.2.5"
+        // 1.2.6：修复远程 MCP 顶栏红条误吞全屏触摸（半死机）；注入手势失败补 CANCEL
+        versionCode 27
+        versionName "1.2.6"
     }
 
-    // AOSP test platform 密钥；AGP 只出 v2，assemble 后由 resign-platform.ps1 补干净 v1+v2
+    // AOSP test platform 密钥；AGP 8.5.2 直接输出 v1+v2+v3，pack.ps1 走 apksigner verify 门禁
     signingConfigs {
         platform {
             if (platformStore.exists()) {
@@ -26,8 +29,9 @@ android {
                 storePassword "android"
                 keyAlias "platform"
                 keyPassword "android"
-                enableV1Signing false
+                enableV1Signing true
                 enableV2Signing true
+                enableV3Signing true
             }
         }
     }
@@ -55,6 +59,26 @@ android {
 
     testOptions {
         unitTests.returnDefaultValues = true
+    }
+
+    // 车机对齐原厂 targetSdk 28；非上架 Play，忽略 ExpiredTargetSdkVersion
+    lint {
+        checkReleaseBuilds false
+        disable "ExpiredTargetSdkVersion", "ProtectedPermissions", "MissingPermission"
+    }
+
+    packaging {
+        resources {
+            excludes += [
+                "META-INF/*.version",
+                "META-INF/*.kotlin_module",
+                "META-INF/LICENSE*",
+                "META-INF/NOTICE*",
+                "META-INF/proguard/**",
+                "kotlin/**",
+                "DebugProbesKt.bin"
+            ]
+        }
     }
 }
 

@@ -482,22 +482,29 @@ public class RemoteInputEngine {
         long downTime = SystemClock.uptimeMillis();
         MotionEvent down = null;
         MotionEvent up = null;
+        boolean downInjected = false;
+        boolean completed = false;
         try {
             down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0);
             down.setSource(InputDevice.SOURCE_TOUCHSCREEN);
             if (!injectEvent(down)) {
                 return false;
             }
+            downInjected = true;
             if (durationMs > 0) {
                 SystemClock.sleep(durationMs);
             }
             long upTime = SystemClock.uptimeMillis();
             up = MotionEvent.obtain(downTime, upTime, MotionEvent.ACTION_UP, x, y, 0);
             up.setSource(InputDevice.SOURCE_TOUCHSCREEN);
-            return injectEvent(up);
+            completed = injectEvent(up);
+            return completed;
         } catch (Throwable t) {
             return false;
         } finally {
+            if (downInjected && !completed) {
+                injectPointerCancelQuietly(downTime, x, y);
+            }
             if (down != null) {
                 down.recycle();
             }
@@ -515,17 +522,24 @@ public class RemoteInputEngine {
         long downTime = SystemClock.uptimeMillis();
         MotionEvent down = null;
         MotionEvent up = null;
+        boolean downInjected = false;
+        boolean completed = false;
+        float lastX = x1;
+        float lastY = y1;
         try {
             down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x1, y1, 0);
             down.setSource(InputDevice.SOURCE_TOUCHSCREEN);
             if (!injectEvent(down)) {
                 return false;
             }
+            downInjected = true;
             long stepSleep = Math.max(1L, durationMs / steps);
             for (int i = 1; i <= steps; i++) {
                 float frac = (float) i / (float) steps;
                 float cx = x1 + (x2 - x1) * frac;
                 float cy = y1 + (y2 - y1) * frac;
+                lastX = cx;
+                lastY = cy;
                 long now = SystemClock.uptimeMillis();
                 MotionEvent move = MotionEvent.obtain(
                         downTime, now, MotionEvent.ACTION_MOVE, cx, cy, 0);
@@ -544,15 +558,36 @@ public class RemoteInputEngine {
             long upTime = SystemClock.uptimeMillis();
             up = MotionEvent.obtain(downTime, upTime, MotionEvent.ACTION_UP, x2, y2, 0);
             up.setSource(InputDevice.SOURCE_TOUCHSCREEN);
-            return injectEvent(up);
+            completed = injectEvent(up);
+            return completed;
         } catch (Throwable t) {
             return false;
         } finally {
+            if (downInjected && !completed) {
+                injectPointerCancelQuietly(downTime, lastX, lastY);
+            }
             if (down != null) {
                 down.recycle();
             }
             if (up != null) {
                 up.recycle();
+            }
+        }
+    }
+
+    /** DOWN 已注入但手势未正常结束时补 CANCEL，避免 InputDispatcher 指针粘滞导致半死机。 */
+    private void injectPointerCancelQuietly(long downTime, float x, float y) {
+        MotionEvent cancel = null;
+        try {
+            cancel = MotionEvent.obtain(
+                    downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_CANCEL, x, y, 0);
+            cancel.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+            injectEvent(cancel);
+        } catch (Throwable ignored) {
+            // best-effort cleanup
+        } finally {
+            if (cancel != null) {
+                cancel.recycle();
             }
         }
     }
